@@ -29,10 +29,58 @@ from common_ub import (
     export_glb,
     get_or_create_collection,
     get_ub_palette,
+    make_3d_text,
     make_pbr_material,
+    make_ub_logo_emblem,
     reset_scene,
     save_blend,
 )
+
+
+def bake_obj_transform(obj) -> None:
+    """Apply location/rotation/scale directly into mesh vertices and reset transform to identity."""
+    xform = Matrix.Translation(obj.location) @ obj.rotation_euler.to_matrix().to_4x4() @ Matrix.Diagonal((*obj.scale, 1.0))
+    obj.data.transform(xform)
+    obj.location = Vector((0.0, 0.0, 0.0))
+    obj.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
+    obj.scale = Vector((1.0, 1.0, 1.0))
+    obj.data.update()
+
+
+def add_baked_text(
+    pc,
+    name: str,
+    text: str,
+    size: float,
+    depth: float,
+    mat,
+    location: tuple[float, float, float],
+    rot_z: float = 0.0,
+    rot_x: float = math.pi * 0.5,
+    align_x: str = "CENTER",
+    align_y: str = "CENTER",
+    resolution_u: int = 2,
+    extra_matrix: Matrix | None = None,
+) -> None:
+    txt = make_3d_text(
+        name,
+        text,
+        size=size,
+        depth=depth,
+        material=mat,
+        location=location,
+        rot_z=rot_z,
+        rot_x=rot_x,
+        align_x=align_x,
+        align_y=align_y,
+        collection=pc.col,
+        resolution_u=resolution_u,
+    )
+    bake_obj_transform(txt)
+    if extra_matrix is not None:
+        txt.data.transform(extra_matrix)
+        txt.data.update()
+    pc.parts.append(txt)
 
 
 # ---------------------------------------------------------------------------
@@ -604,39 +652,82 @@ def build_student(mats, col):
     for sx in (-1.0, 1.0):
         torso_pc.add(bm_box((sx * 0.110, 0.114, 0.048), (0.078, 0.014, 0.022), bevel=0.004), mats["ub_navy_trim"])
 
-    # Iconic UB Crest Emblem Badge on LEFT chest (-X, +Y side when looking forward +Y)
-    badge_center = (-0.110, 0.128, 0.365)
-    # Pentagon shield gold outer border
-    shield_pts_out = [
-        (-0.028, 0.032),
-        (0.028, 0.032),
-        (0.026, -0.008),
-        (0.0, -0.034),
-        (-0.026, -0.008),
+    # Exact 16-point pentagon-shield contour cropping out the RGB checkerboard background of logo-ub.png
+    UB_LOGO_UV_CONTOUR = [
+        (0.8398, 0.5000), (0.8158, 0.3692), (0.7569, 0.2431), (0.6390, 0.1644),
+        (0.5000, 0.1523), (0.3602, 0.1626), (0.2445, 0.2445), (0.1860, 0.3699),
+        (0.1562, 0.5000), (0.1788, 0.6330), (0.2735, 0.7265), (0.3774, 0.7959),
+        (0.5000, 0.8496), (0.6226, 0.7959), (0.7279, 0.7279), (0.8248, 0.6345),
     ]
-    shield_pts_in = [(x * 0.78, z * 0.78) for x, z in shield_pts_out]
 
-    bm_b_out = bm_prism_2d(shield_pts_out, -0.005, 0.005)
+    def make_cropped_ub_logo_emblem(name: str, width: float, height: float, location, rot_x, rot_z, col, mat):
+        """Create a pentagon-shield UV-mapped UB logo emblem with ZERO checkerboard corners."""
+        # Shrink slightly (0.955) toward center so zero light-grey border pixels peek out
+        uvs = [(0.5 + (u - 0.5) * 0.955, 0.5 + (v - 0.5) * 0.955) for (u, v) in UB_LOGO_UV_CONTOUR]
+        bm = bmesh.new()
+        uv_layer = bm.loops.layers.uv.new("UVMap")
+        c_v = bm.verts.new((0.0, 0.0, 0.0))
+        ring = [bm.verts.new(((u - 0.5) / 0.345 * width * 0.5, (v - 0.5) / 0.350 * height * 0.5, 0.0)) for (u, v) in uvs]
+        n = len(ring)
+        for i in range(n):
+            j = (i + 1) % n
+            f = bm.faces.new((c_v, ring[j], ring[i]))
+            for loop in f.loops:
+                if loop.vert == c_v:
+                    loop[uv_layer].uv = (0.5, 0.5)
+                elif loop.vert == ring[j]:
+                    loop[uv_layer].uv = uvs[j]
+                else:
+                    loop[uv_layer].uv = uvs[i]
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new(name)
+        bm.to_mesh(mesh)
+        bm.free()
+        obj = bpy.data.objects.new(name, mesh)
+        obj.data.materials.append(mat)
+        obj.location = Vector(location)
+        obj.rotation_euler = (rot_x, 0.0, rot_z)
+        col.objects.link(obj)
+        return obj
+
+    # Iconic official UB Logo Emblem on LEFT chest (-X, +Y side when looking forward +Y)
+    badge_center = (-0.110, 0.130, 0.365)
+    # Subtle thin gold pentagon backing rim matching crest silhouette (zero round edge sticking out!)
+    bm_rim = bmesh.new()
+    rim_pts = [((u - 0.5) / 0.345 * 0.0365, (v - 0.5) / 0.350 * 0.0365) for (u, v) in UB_LOGO_UV_CONTOUR]
+    bm_bot = [bm_rim.verts.new((x, y, -0.003)) for (x, y) in rim_pts]
+    bm_top = [bm_rim.verts.new((x, y, 0.003)) for (x, y) in rim_pts]
+    for i in range(len(rim_pts)):
+        j = (i + 1) % len(rim_pts)
+        bm_rim.faces.new((bm_bot[i], bm_bot[j], bm_top[j], bm_top[i]))
+    bm_rim.faces.new(list(reversed(bm_bot)))
+    bm_rim.faces.new(bm_top)
     bmesh.ops.transform(
-        bm_b_out,
-        matrix=Matrix.Translation(Vector(badge_center)) @ Euler((math.radians(82), 0.0, math.radians(-18)), "XYZ").to_matrix().to_4x4(),
-        verts=bm_b_out.verts,
+        bm_rim,
+        matrix=Matrix.Translation(Vector(badge_center)) @ Euler((math.radians(96), 0.0, math.pi + math.radians(16)), "XYZ").to_matrix().to_4x4(),
+        verts=bm_rim.verts,
     )
-    torso_pc.add(bm_b_out, mats["ub_gold"], sharp_angle_deg=35.0)
-
-    bm_b_in = bm_prism_2d(shield_pts_in, -0.0065, 0.0065)
-    bmesh.ops.transform(
-        bm_b_in,
-        matrix=Matrix.Translation(Vector(badge_center)) @ Euler((math.radians(82), 0.0, math.radians(-18)), "XYZ").to_matrix().to_4x4(),
-        verts=bm_b_in.verts,
-    )
-    torso_pc.add(bm_b_in, mats["ub_blue_accent"], sharp_angle_deg=35.0)
-
-    # Central UB gold emblem star/medallion dot
-    torso_pc.add(bm_sphere((-0.112, 0.136, 0.366), (0.011, 0.005, 0.011), u_segs=10, v_segs=8), mats["ub_gold"])
+    torso_pc.add(bm_rim, mats["ub_gold"], sharp_angle_deg=35.0)
 
     # Small subtle UB gold lapel pin on right collar? Keep clean left chest iconic.
     torso = torso_pc.join_as("Torso", parent=hips, location=(0.0, 0.0, 0.04))
+
+    # Load material via helper once, then create crisp cropped pentagon UB logo quad child of Torso
+    tmp_logo = make_ub_logo_emblem("_tmp_logo", width=0.01, height=0.01, collection=col)
+    ub_logo_mat = tmp_logo.data.materials[0]
+    bpy.data.objects.remove(tmp_logo, do_unlink=True)
+
+    chest_logo = make_cropped_ub_logo_emblem(
+        "UB_Logo_Chest",
+        width=0.068,
+        height=0.068,
+        location=(-0.111, 0.1355, 0.3655),
+        rot_x=math.radians(96),
+        rot_z=math.pi + math.radians(16),
+        col=col,
+        mat=ub_logo_mat,
+    )
+    chest_logo.parent = torso
 
     # --- Backpack (child of Torso, snug on -Y back) ---
     bp_pc = PartCollector(col)
@@ -849,10 +940,21 @@ def build_beam_rover(mats, col):
     fr_pc.add(bm_box((0.0, 0.04, 0.255), (0.295, 0.470, 0.076), bevel=0.018, bevel_segs=2), mats["beam_purple"])
     # Anti-slip matte black top grip pad
     fr_pc.add(bm_box((0.0, 0.04, 0.297), (0.268, 0.438, 0.016), bevel=0.005), mats["beam_black"])
-    # Light purple side trim + glowing battery indicator bar
+    # Light purple side trim + glowing battery indicator bar + crisp white 3D "BEAM" lettering
     for sx in (-1.0, 1.0):
         fr_pc.add(bm_box((sx * 0.149, 0.04, 0.255), (0.010, 0.390, 0.022), bevel=0.004), mats["beam_purple_light"])
         fr_pc.add(bm_box((sx * 0.153, 0.12, 0.255), (0.006, 0.064, 0.010), bevel=0.002), mats["indicator_green"])
+        add_baked_text(
+            fr_pc,
+            f"BeamDeckText_{'R' if sx > 0 else 'L'}",
+            "BEAM",
+            size=0.042,
+            depth=0.008,
+            mat=mats["sign_white_3d"],
+            location=(sx * 0.156, -0.04, 0.255),
+            rot_z=math.pi * 0.5 if sx > 0 else -math.pi * 0.5,
+            resolution_u=2,
+        )
 
     # Seat tube rising cleanly behind step-through deck
     fr_pc.add(bm_tube((0.0, -0.18, 0.28), (0.0, -0.26, 0.66), 0.032, segs=14), mats["beam_purple"])
@@ -919,9 +1021,19 @@ def build_beam_rover(mats, col):
     for t in (-0.33, 0.0, 0.33):
         fr_pc.add(bm_tube((t * bw_bot, bx_y1, bz0), (t * bw_top, bx_y1 + 0.015, bz1), 0.006, segs=6), mats["beam_black"])
         fr_pc.add(bm_tube((t * bw_bot, bx_y0, bz0), (t * bw_top, bx_y0, bz1), 0.006, segs=6), mats["beam_black"])
-    # Purple BEAM front brand plate on basket
+    # Purple BEAM front brand plate on basket with crisp white 3D "BEAM" lettering
     fr_pc.add(bm_box((0.0, bx_y1 + 0.018, (bz0 + bz1) * 0.5 + 0.02), (0.195, 0.010, 0.072), bevel=0.003), mats["beam_purple"])
-    fr_pc.add(bm_box((0.0, bx_y1 + 0.024, (bz0 + bz1) * 0.5 + 0.02), (0.140, 0.004, 0.022), bevel=0.001), mats["qr_panel_white"])
+    add_baked_text(
+        fr_pc,
+        "BeamBasketText",
+        "BEAM",
+        size=0.044,
+        depth=0.009,
+        mat=mats["sign_white_3d"],
+        location=(0.0, bx_y1 + 0.025, (bz0 + bz1) * 0.5 + 0.02),
+        rot_z=math.pi,
+        resolution_u=2,
+    )
 
     # Retracted twin kickstand under center deck
     for sx in (-1.0, 1.0):
@@ -1394,8 +1506,18 @@ def build_props(mats, col):
     s_pc.add(bm_box((0.0, -0.96, 2.31), (4.28, 0.09, 0.12), bevel=0.016), mats["beam_purple"])
     for px in (-2.11, 2.11):
         s_pc.add(bm_box((px, 0.06, 2.36), (0.09, 2.10, 0.11), rot_euler=(-0.05, 0.0, 0.0), bevel=0.014), mats["beam_purple"])
-    # Bright white "BEAM UB" header graphic strip on front fascia
-    s_pc.add(bm_box((0.0, 1.140, 2.41), (1.45, 0.012, 0.064), bevel=0.003), mats["qr_panel_white"])
+    # Crisp white 3D "BEAM UB" header lettering on front canopy fascia (facing +Y)
+    add_baked_text(
+        s_pc,
+        "ShelterFasciaText",
+        "BEAM UB",
+        size=0.095,
+        depth=0.022,
+        mat=mats["sign_white_3d"],
+        location=(0.0, 1.142, 2.41),
+        rot_z=math.pi,
+        resolution_u=2,
+    )
 
     # Smooth curved steel parking wheel rack hoops (4 bays)
     for hx in (-1.30, -0.40, 0.50, 1.40):
@@ -1409,64 +1531,85 @@ def build_props(mats, col):
 
     # Tall iconic Beam purple QR Totem / Info Signpost on left edge
     s_pc.add(bm_box((-1.82, 0.62, 1.04), (0.42, 0.16, 2.00), bevel=0.042, bevel_segs=2), mats["beam_purple"])
-    # White QR info panel on front (+Y) & back (-Y)
+    # White QR info panel + crisp white 3D "BEAM" lettering on front (+Y) & back (-Y)
     for sy in (-1.0, 1.0):
-        s_pc.add(bm_box((-1.82, 0.62 + sy * 0.084, 1.38), (0.30, 0.012, 0.48), bevel=0.003), mats["qr_panel_white"])
-        s_pc.add(bm_box((-1.82, 0.62 + sy * 0.092, 1.34), (0.20, 0.006, 0.20)), mats["qr_code_dark"])
+        s_pc.add(bm_box((-1.82, 0.62 + sy * 0.084, 1.28), (0.30, 0.012, 0.44), bevel=0.003), mats["qr_panel_white"])
+        s_pc.add(bm_box((-1.82, 0.62 + sy * 0.092, 1.25), (0.20, 0.006, 0.20)), mats["qr_code_dark"])
+        add_baked_text(
+            s_pc,
+            f"TotemBeamText_{'F' if sy > 0 else 'B'}",
+            "BEAM",
+            size=0.095,
+            depth=0.018,
+            mat=mats["sign_white_3d"],
+            location=(-1.82, 0.62 + sy * 0.086, 1.76),
+            rot_z=math.pi if sy > 0 else 0.0,
+            resolution_u=2,
+        )
     # Top glowing status accent strip on totem
     s_pc.add(bm_box((-1.82, 0.62, 1.98), (0.32, 0.168, 0.055), bevel=0.012), mats["beam_purple_light"])
     s_pc.join_as("Beam_Shelter_Mesh", parent=s_root, location=(0.0, 0.0, 0.0))
     roots.append(s_root)
 
-    # --- 6) Prop_UB_Signpost (~2.6m tall UB navy & gold directional signpost) ---
+    # --- 6) Prop_UB_Signpost (~2.9m tall UB navy & gold directional signpost w/ official UB logo + 3D text) ---
     sp_root = make_empty("Prop_UB_Signpost", col, location=(43.0, 0.0, 0.0))
     sp_pc = PartCollector(col)
     # Concrete base collar
     sp_pc.add(bm_cyl((0.0, 0.0, 0.12), 0.20, 0.24, segs=8), mats["ub_concrete"])
-    # Dark cylindrical steel post
-    sp_pc.add(bm_cyl((0.0, 0.0, 1.35), 0.048, 2.38, segs=12), mats["beam_black"])
+    # Dark cylindrical steel post stopping CLEANLY below header plaque (zero text overlap!)
+    sp_pc.add(bm_cyl((0.0, 0.0, 1.24), 0.048, 2.16, segs=12), mats["beam_black"])
+    # Upper finial stub above header plaque
+    sp_pc.add(bm_cyl((0.0, 0.0, 2.70), 0.048, 0.08, segs=12), mats["beam_black"])
     # Gold collar & finial orb cap
-    sp_pc.add(bm_cyl((0.0, 0.0, 2.48), 0.062, 0.06, segs=12), mats["ub_gold"])
-    sp_pc.add(bm_sphere((0.0, 0.0, 2.58), 0.068, u_segs=14, v_segs=10), mats["ub_gold"])
-    # 3 staggered arrow-shaped campus direction blades
+    sp_pc.add(bm_cyl((0.0, 0.0, 2.74), 0.062, 0.06, segs=12), mats["ub_gold"])
+    sp_pc.add(bm_sphere((0.0, 0.0, 2.84), 0.068, u_segs=14, v_segs=10), mats["ub_gold"])
+
+    # Header navy & gold UB Identity Plaque (hosts cropped pentagon logo-ub.png + "UNIVERSITAS BRAWIJAYA")
+    sp_pc.add(bm_box((0.0, 0.0, 2.48), (1.18, 0.065, 0.36), bevel=0.012), mats["ub_navy"])
+    sp_pc.add(bm_box((0.0, 0.0, 2.66), (1.20, 0.072, 0.028), bevel=0.004), mats["ub_gold"])
+    sp_pc.add(bm_box((0.0, 0.0, 2.30), (1.20, 0.072, 0.028), bevel=0.004), mats["ub_gold"])
+    for sy in (-1.0, 1.0):
+        rz = math.pi if sy > 0 else 0.0
+        tx = 0.14 * (-sy)
+        add_baked_text(
+            sp_pc,
+            f"SignpostTitle_{'F' if sy > 0 else 'B'}",
+            "UNIVERSITAS\nBRAWIJAYA",
+            size=0.095,
+            depth=0.016,
+            mat=mats["sign_gold_3d"],
+            location=(tx, sy * 0.036, 2.48),
+            rot_z=rz,
+            resolution_u=2,
+        )
+
+    # 3 staggered arrow-shaped campus direction blades with real 3D text
     blade_defs = [
-        (2.22, 0.0, 1.0),    # +X arrow
-        (1.94, 0.85, -1.0),  # rotated angled arrow
-        (1.66, -0.55, 1.0),  # angled arrow
+        (2.04, 0.0, 1.0, "REKTORAT"),
+        (1.74, 0.85, -1.0, "FILKOM"),
+        (1.44, -0.55, 1.0, "PERPUSTAKAAN"),
     ]
-    for bz, yaw, direction in blade_defs:
-        pts_blade = [
-            (-0.08 * direction, -0.020),
-            (0.76 * direction, -0.020),
-            (0.76 * direction, 0.020),
-            (-0.08 * direction, 0.020),
-        ]
-        # Build flat arrow prism in XY then rotate upright
+    for bz, yaw, direction, label in blade_defs:
         bm_blade = bm_extrude_profile_x([
             (-0.018, -0.095),
             (0.018, -0.095),
             (0.018, 0.095),
             (-0.018, 0.095),
-        ], -0.08, 0.72)
-        # Taper tip into arrow point
+        ], -0.08, 0.78)
         bm_tip = bmesh.new()
-        p_t = bm_tip.verts.new((0.88, 0.0, 0.0))
-        v0 = bm_tip.verts.new((0.72, -0.018, -0.095))
-        v1 = bm_tip.verts.new((0.72, 0.018, -0.095))
-        v2 = bm_tip.verts.new((0.72, 0.018, 0.095))
-        v3 = bm_tip.verts.new((0.72, -0.018, 0.095))
+        p_t = bm_tip.verts.new((0.94, 0.0, 0.0))
+        v0 = bm_tip.verts.new((0.78, -0.018, -0.095))
+        v1 = bm_tip.verts.new((0.78, 0.018, -0.095))
+        v2 = bm_tip.verts.new((0.78, 0.018, 0.095))
+        v3 = bm_tip.verts.new((0.78, -0.018, 0.095))
         bm_tip.faces.new((v0, v1, p_t))
         bm_tip.faces.new((v1, v2, p_t))
         bm_tip.faces.new((v2, v3, p_t))
         bm_tip.faces.new((v3, v0, p_t))
         bm_tip.faces.new((v3, v2, v1, v0))
 
-        # Gold border top/bottom bar
-        bm_trim_t = bm_box((0.32, 0.0, 0.098), (0.80, 0.042, 0.018), bevel=0.003)
-        bm_trim_b = bm_box((0.32, 0.0, -0.098), (0.80, 0.042, 0.018), bevel=0.003)
-        # White direction bar hint on both faces
-        bm_txt_f = bm_box((0.34, 0.022, 0.015), (0.50, 0.004, 0.028))
-        bm_txt_b = bm_box((0.34, -0.022, 0.015), (0.50, 0.004, 0.028))
+        bm_trim_t = bm_box((0.35, 0.0, 0.098), (0.86, 0.042, 0.018), bevel=0.003)
+        bm_trim_b = bm_box((0.35, 0.0, -0.098), (0.86, 0.042, 0.018), bevel=0.003)
 
         xf = Matrix.Translation((0.0, 0.0, bz)) @ Euler((0.0, 0.0, yaw + (math.pi if direction < 0 else 0.0)), "XYZ").to_matrix().to_4x4()
         for bm_part, mat_key in [
@@ -1474,13 +1617,65 @@ def build_props(mats, col):
             (bm_tip, "ub_navy"),
             (bm_trim_t, "ub_gold"),
             (bm_trim_b, "ub_gold"),
-            (bm_txt_f, "qr_panel_white"),
-            (bm_txt_b, "qr_panel_white"),
         ]:
             bmesh.ops.transform(bm_part, matrix=xf, verts=bm_part.verts)
             sp_pc.add(bm_part, mats[mat_key], smooth=False, sharp_angle_deg=None)
 
+        lbl_size = 0.068 if len(label) > 9 else 0.088
+        for sy in (-1.0, 1.0):
+            add_baked_text(
+                sp_pc,
+                f"SignpostBlade_{label}_{'F' if sy > 0 else 'B'}",
+                label,
+                size=lbl_size,
+                depth=0.010,
+                mat=mats["sign_white_3d"],
+                location=(0.35, sy * 0.022, 0.0),
+                rot_z=math.pi if sy > 0 else 0.0,
+                resolution_u=2,
+                extra_matrix=xf,
+            )
+
     sp_pc.join_as("UB_Signpost_Mesh", parent=sp_root, location=(0.0, 0.0, 0.0))
+
+    # Packed cropped-pentagon official logo-ub.png quads on front (+Y) & back (-Y) of UB Signpost header plaque
+    uv_contour = [
+        (0.8398, 0.5000), (0.8158, 0.3692), (0.7569, 0.2431), (0.6390, 0.1644),
+        (0.5000, 0.1523), (0.3602, 0.1626), (0.2445, 0.2445), (0.1860, 0.3699),
+        (0.1562, 0.5000), (0.1788, 0.6330), (0.2735, 0.7265), (0.3774, 0.7959),
+        (0.5000, 0.8496), (0.6226, 0.7959), (0.7279, 0.7279), (0.8248, 0.6345),
+    ]
+    uvs_crop = [(0.5 + (u - 0.5) * 0.955, 0.5 + (v - 0.5) * 0.955) for (u, v) in uv_contour]
+    tmp_l = make_ub_logo_emblem("_tmp_sp_logo", width=0.01, height=0.01, collection=col)
+    sp_logo_mat = tmp_l.data.materials[0]
+    bpy.data.objects.remove(tmp_l, do_unlink=True)
+    for sy in (-1.0, 1.0):
+        bm_l = bmesh.new()
+        uv_layer = bm_l.loops.layers.uv.new("UVMap")
+        c_v = bm_l.verts.new((0.0, 0.0, 0.0))
+        ring = [bm_l.verts.new(((u - 0.5) / 0.345 * 0.13, (v - 0.5) / 0.350 * 0.13, 0.0)) for (u, v) in uvs_crop]
+        n = len(ring)
+        for i in range(n):
+            j = (i + 1) % n
+            f = bm_l.faces.new((c_v, ring[j], ring[i]))
+            for loop in f.loops:
+                if loop.vert == c_v:
+                    loop[uv_layer].uv = (0.5, 0.5)
+                elif loop.vert == ring[j]:
+                    loop[uv_layer].uv = uvs_crop[j]
+                else:
+                    loop[uv_layer].uv = uvs_crop[i]
+        bmesh.ops.recalc_face_normals(bm_l, faces=bm_l.faces)
+        me_l = bpy.data.meshes.new(f"UB_Signpost_Logo_{'F' if sy > 0 else 'B'}")
+        bm_l.to_mesh(me_l)
+        bm_l.free()
+        logo_obj = bpy.data.objects.new(f"UB_Signpost_Logo_{'F' if sy > 0 else 'B'}", me_l)
+        logo_obj.data.materials.append(sp_logo_mat)
+        logo_obj.location = Vector((0.41 * sy, sy * 0.038, 2.48))
+        logo_obj.rotation_euler = (math.pi * 0.5, 0.0, math.pi if sy > 0 else 0.0)
+        col.objects.link(logo_obj)
+        logo_obj.parent = sp_root
+
     roots.append(sp_root)
 
     return roots
