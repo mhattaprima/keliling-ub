@@ -879,7 +879,17 @@ def main() -> None:
     bcy = sum(p[1] for p in b_pts) / len(b_pts)
     print(f"[INFO] Bundaran UB center: ({bcx:.2f}, {bcy:.2f})")
 
-    # 2. Base ground plane (1450m x 1250m)
+    # 2. Wide surrounding Malang horizon skirt (3200m x 3200m at z=-0.05) + base ground plane (1450m x 1250m)
+    mat_horizon = make_pbr_material("ub_horizon_ground", (0.48, 0.49, 0.42, 1.0), roughness=0.95, metallic=0.0)
+    bm_horizon = bmesh.new()
+    h_half = 1600.0
+    hv0 = bm_horizon.verts.new((GROUND_CX - h_half, GROUND_CY - h_half, -0.05))
+    hv1 = bm_horizon.verts.new((GROUND_CX + h_half, GROUND_CY - h_half, -0.05))
+    hv2 = bm_horizon.verts.new((GROUND_CX + h_half, GROUND_CY + h_half, -0.05))
+    hv3 = bm_horizon.verts.new((GROUND_CX - h_half, GROUND_CY + h_half, -0.05))
+    _safe_face(bm_horizon, (hv0, hv1, hv2, hv3))
+    finalize_bm_object("Terrain_Horizon_Skirt", bm_horizon, mat_horizon, col_terrain, uv_scale=100.0)
+
     bm_ground = bmesh.new()
     v0 = bm_ground.verts.new((GX_MIN, GY_MIN, Z_GROUND))
     v1 = bm_ground.verts.new((GX_MAX, GY_MIN, Z_GROUND))
@@ -1282,11 +1292,90 @@ def main() -> None:
 
     print(f"[STACK] markings=[{z_markings_dash:.4f}, {z_markings_cw:.4f}] lap_paving={z_lap_paving:.4f} sidewalk={z_sidewalk_top:.4f} curb={z_curb_top:.4f}")
 
-    # 8. Bundaran inner concrete curb ring & green planter island (z = 0.25 exact per hero-landmarks #15)
+    # 8. Bundaran inner concrete curb ring & green planter island
+    # Outer margin ring (r=12.55..14.30m) sits at z=0.250 meeting hero-landmarks' charcoal granite wall (r=12.6m, z=0.25..1.15m);
+    # inner core disc (r=0..12.55m) drops 1.5cm to z=0.235 to guarantee zero Z-fighting against any z=0.25 granite plaza floor!
     add_ring_to_bm(bm_curbs, bcx, bcy, BUNDARAN_CURB_INNER, BUNDARAN_R_INNER, z_top=0.28, segs=BUNDARAN_SEGS, z_bottom=0.0)
     bm_bundaran = bmesh.new()
-    add_disc_to_bm(bm_bundaran, bcx, bcy, BUNDARAN_CURB_INNER, z_top=0.25, segs=BUNDARAN_SEGS, z_bottom=0.0)
+    add_ring_to_bm(bm_bundaran, bcx, bcy, 12.55, BUNDARAN_CURB_INNER, z_top=0.25, segs=BUNDARAN_SEGS, z_bottom=0.0)
+    add_disc_to_bm(bm_bundaran, bcx, bcy, 12.55, z_top=0.235, segs=BUNDARAN_SEGS)
+    # Connect tiny 1.5cm riser wall along r=12.55 so there is never a seam crack
+    add_ring_to_bm(bm_bundaran, bcx, bcy, 12.54, 12.55, z_top=0.25, segs=BUNDARAN_SEGS, z_bottom=0.235, cap_top=False)
     finalize_bm_object("Bundaran_Island", bm_bundaran, palette["ub_grass_light"], col_terrain, uv_scale=8.0)
+
+    # 8b. Alternating UB blue & yellow painted curb blocks along central Rektorat / Bundaran / FEB / Gapura Veteran avenue
+    AVENUE_CURB_WAYS = {
+        1421404613, 1483479238,  # Jalan Depan Rektorat
+        226021668, 305653293,    # North & South Lapangan Rektorat
+        234079195, 1037068462,   # Bundaran <-> FEB avenue
+        226021662, 232724452,    # Bundaran <-> Gapura Veteran main avenue
+    }
+    bm_curb_blue = bmesh.new()
+    bm_curb_yellow = bmesh.new()
+    ub_curb_blocks = 0
+    block_len = 2.2
+    curb_offset = 3.52   # just outside 6.5m service asphalt edge (3.25m)
+    curb_width = 0.44
+    curb_z_top = 0.215
+    placed_curb_centers: list[tuple[float, float]] = []
+
+    # Pre-collect avenue segments so curb blocks never land on top of parallel/crossing asphalt
+    avenue_segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for wid in sorted(AVENUE_CURB_WAYS):
+        w = ways.get(wid)
+        if not w:
+            continue
+        raw_nids = [nid for nid in w.get("nodes", []) if nid in nodes]
+        for i in range(len(raw_nids) - 1):
+            avenue_segs.append((latlon_to_blender(*nodes[raw_nids[i]]), latlon_to_blender(*nodes[raw_nids[i + 1]])))
+
+    for wid in sorted(AVENUE_CURB_WAYS):
+        w = ways.get(wid)
+        if not w:
+            continue
+        raw_nids = [nid for nid in w.get("nodes", []) if nid in nodes]
+        for i in range(len(raw_nids) - 1):
+            n0, n1 = raw_nids[i], raw_nids[i + 1]
+            p0 = latlon_to_blender(*nodes[n0])
+            p1 = latlon_to_blender(*nodes[n1])
+            d = _unit_dir(p0, p1)
+            if d is None:
+                continue
+            seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            trim0 = 6.2 if len(node_drivable_ways.get(n0, ())) > 1 else 0.0
+            trim1 = 6.2 if len(node_drivable_ways.get(n1, ())) > 1 else 0.0
+            if seg_len - trim0 - trim1 < block_len:
+                continue
+            n_blocks = int((seg_len - trim0 - trim1) / block_len)
+            tx, ty = d
+            nx, ny = ty, -tx  # right normal
+            for side in (-1.0, 1.0):
+                for b_idx in range(n_blocks):
+                    s0 = trim0 + b_idx * block_len
+                    s1 = s0 + block_len - 0.03  # tiny 3cm gap avoids coplanar end-face overlap
+                    sm = 0.5 * (s0 + s1)
+                    mx = p0[0] + tx * sm + nx * (side * curb_offset)
+                    my = p0[1] + ty * sm + ny * (side * curb_offset)
+                    # Keep Bundaran ring & Jl. Veteran primary road corridor clear
+                    if math.hypot(mx - bcx, my - bcy) < BUNDARAN_R_OUTER + 1.2:
+                        continue
+                    if my < -355.0:
+                        continue
+                    # Skip if overlapping another avenue segment's asphalt or an already-placed curb block
+                    if any(closest_point_on_segment(mx, my, a, b)[2] < 3.30 for a, b in avenue_segs):
+                        continue
+                    if any(math.hypot(mx - px, my - py) < 2.10 for px, py in placed_curb_centers):
+                        continue
+                    placed_curb_centers.append((mx, my))
+                    sa = (p0[0] + tx * s0 + nx * (side * curb_offset), p0[1] + ty * s0 + ny * (side * curb_offset))
+                    sb = (p0[0] + tx * s1 + nx * (side * curb_offset), p0[1] + ty * s1 + ny * (side * curb_offset))
+                    target_bm = bm_curb_blue if ((b_idx + (0 if side > 0 else 1)) % 2 == 0) else bm_curb_yellow
+                    add_extruded_ribbon_to_bm(target_bm, [sa, sb], width=curb_width, z_base=0.0, z_top=curb_z_top)
+                    ub_curb_blocks += 1
+
+    finalize_bm_object("Curbs_UB_Blue", bm_curb_blue, palette["curb_ub_blue"], col_terrain, uv_scale=4.0)
+    finalize_bm_object("Curbs_UB_Yellow", bm_curb_yellow, palette["curb_ub_yellow"], col_terrain, uv_scale=4.0)
+    print(f"[INFO] UB painted curb blocks (blue/yellow alternating): {ub_curb_blocks}")
 
     # 9. Crosswalk zebra bars at main campus gates & OSM crossing nodes on major roads
     placed_crosswalks: list[tuple[float, float]] = []
