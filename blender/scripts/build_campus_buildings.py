@@ -22,6 +22,7 @@ from typing import Iterable
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -263,37 +264,51 @@ class MeshBucket:
             except ValueError:
                 pass
         if cap_top:
-            try:
-                f = self.bm.faces.new(top)
-                self.face_count += 1
-                if n > 4:
-                    res = bmesh.ops.triangulate(self.bm, faces=[f], quad_method="BEAUTY", ngon_method="EAR_CLIP")
-                    for tf in res.get("faces", []):
-                        tf.normal_update()
-                        if tf.normal.z < 0.0:
-                            tf.normal_flip()
-                else:
+            if n == 3:
+                try:
+                    f = self.bm.faces.new(top)
                     f.normal_update()
                     if f.normal.z < 0.0:
                         f.normal_flip()
-            except ValueError:
-                pass
+                    self.face_count += 1
+                except ValueError:
+                    pass
+            else:
+                tris = tessellate_polygon([[Vector((x, y, 0.0)) for (x, y) in pts_ccw]])
+                for i0, i1, i2 in tris:
+                    if i0 == i1 or i1 == i2 or i2 == i0:
+                        continue
+                    try:
+                        f = self.bm.faces.new((top[i0], top[i1], top[i2]))
+                        f.normal_update()
+                        if f.normal.z < 0.0:
+                            f.normal_flip()
+                        self.face_count += 1
+                    except ValueError:
+                        pass
         if cap_bottom:
-            try:
-                f = self.bm.faces.new(list(reversed(bot)))
-                self.face_count += 1
-                if n > 4:
-                    res = bmesh.ops.triangulate(self.bm, faces=[f], quad_method="BEAUTY", ngon_method="EAR_CLIP")
-                    for tf in res.get("faces", []):
-                        tf.normal_update()
-                        if tf.normal.z > 0.0:
-                            tf.normal_flip()
-                else:
+            if n == 3:
+                try:
+                    f = self.bm.faces.new(list(reversed(bot)))
                     f.normal_update()
                     if f.normal.z > 0.0:
                         f.normal_flip()
-            except ValueError:
-                pass
+                    self.face_count += 1
+                except ValueError:
+                    pass
+            else:
+                tris = tessellate_polygon([[Vector((x, y, 0.0)) for (x, y) in pts_ccw]])
+                for i0, i1, i2 in tris:
+                    if i0 == i1 or i1 == i2 or i2 == i0:
+                        continue
+                    try:
+                        f = self.bm.faces.new((bot[i0], bot[i2], bot[i1]))
+                        f.normal_update()
+                        if f.normal.z > 0.0:
+                            f.normal_flip()
+                        self.face_count += 1
+                    except ValueError:
+                        pass
 
     def add_ring_band(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
                       outset: float, top_cap: bool = True, bottom_cap: bool = True) -> None:
@@ -329,8 +344,10 @@ class MeshBucket:
     def add_parapet_wall(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
                          thickness: float = 0.55) -> None:
         """Add a crisp perimeter roof parapet ring around the top of a flat-roof building."""
-        inner = offset_polygon_ccw(pts_ccw, -thickness)
-        if len(inner) != len(pts_ccw) or poly_area_abs(inner) < 2.0:
+        inner = offset_polygon_ccw(pts_ccw, -thickness, max_miter=1.45)
+        outer_area = poly_area_abs(pts_ccw)
+        inner_area = poly_area_abs(inner)
+        if len(inner) != len(pts_ccw) or inner_area < max(2.0, outer_area * 0.20) or inner_area >= outer_area:
             self.add_extruded_poly(pts_ccw, z0, z1, cap_top=True, cap_bottom=False)
             return
         n = len(pts_ccw)
@@ -753,6 +770,7 @@ def build_ub_faculty_building(
     if area < 4.0:
         return
     h, levels = compute_ub_height(tags, faculty_key, area, osm_id)
+    h += (id_hash(osm_id, 53) % 7) * 0.014  # prevent coplanar z-fighting between adjacent same-level buildings
     style = FACULTY_STYLES[faculty_key]
     name = (tags.get("name") or "").upper()
     is_small = is_small_campus_pavilion(tags, area)
@@ -866,6 +884,7 @@ def build_context_building(
     if area < 4.0:
         return
     h, levels, subtype = compute_context_height(tags, area, osm_id)
+    h += (id_hash(osm_id, 59) % 7) * 0.012  # prevent coplanar z-fighting between adjacent same-level buildings
     rh = id_hash(osm_id, 43)
 
     if subtype == "mosque":
