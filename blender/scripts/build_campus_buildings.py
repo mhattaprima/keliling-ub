@@ -1,11 +1,21 @@
 """Build all non-hero Kampus I UB faculty buildings, surrounding Malang context buildings,
-and a lightweight collision proxy (ub-colliders.glb) from data/ub-osm-raw.json.
+3D faculty signage, and a lightweight collision proxy (ub-colliders.glb) from data/ub-osm-raw.json.
 
 Strict zero-duplication rule:
-- Skips every OSM ID in HERO_OSM_WAYS, HERO_OSM_RELATIONS, and get_hero_member_way_ids(relations).
+- Skips every OSM ID in HERO_OSM_WAYS (incl. 438095296 FEB Gedung Utama), HERO_OSM_RELATIONS,
+  and get_hero_member_way_ids(relations).
 - Also skips way/1327264168 (layer=1 roof canopy wrapping hero Perpustakaan Brawijaya).
-- Also skips way/1548277859 (MRP minaret tower footprint adjacent to hero Masjid Raden Patah) unless
-  toggled via BUILD_MRP_MINARET.
+- Also skips way/1548277859 (MRP minaret tower footprint handled by hero-landmarks).
+
+Reference-accurate polish pass:
+- Eliminates bright blue boxy windows in favor of glass_realistic_dark & filkom_glass_dark.
+- Authentic per-faculty colors, materials, heights, louvers/fins, hipped/mansard vs flat parapet roofs:
+  * FIA (fia_terracotta walls, feb_trim_white frames, FIA E = 12 floors ~42m w/ atrium bay, "FIA UB")
+  * FH (cream/white w/ horizontal sun louvers, FH C = 9 floors ~30.6m, "FAKULTAS HUKUM")
+  * FISIP (warm-grey/white w/ fisip_orange vertical fins, FISIP C = 8 floors ~29m, "FISIP UB")
+  * FK & FKG/RSGM (crisp medical white/light-grey, dark glass, 5-6 floors, "FAKULTAS KEDOKTERAN", "FKG UB")
+  * FEB remaining (warm terracotta + charcoal + cream matching gedung feb.png)
+  * FT, FMIPA/FSTeM, FIB, FP/FBiPK, Fapet/FTAB, FPIK, FTP/FAST, Vokasi, UKM w/ authentic palettes & 3D signs.
 
 Outputs:
 - c:/UB Maps/blender/modules/ub_buildings.blend
@@ -21,7 +31,7 @@ from typing import Iterable
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Matrix, Vector
 from mathutils.geometry import tessellate_polygon
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -42,6 +52,7 @@ from common_ub import (  # noqa: E402
     get_ub_palette,
     latlon_to_blender,
     load_osm,
+    make_3d_text,
     make_pbr_material,
     polygon_centroid,
     relation_outer_polygons,
@@ -54,7 +65,7 @@ from common_ub import (  # noqa: E402
 # Extra non-hero OSM IDs that conflict visually with hero landmarks
 EXTRA_SKIP_VISUAL_WAYS: set[int] = {
     1327264168,  # building=roof, layer=1 wrapping directly over hero Perpustakaan Brawijaya
-    1548277859,  # MRP minaret tower (man_made=tower, tower:type=minaret) right on east edge of hero MRP
+    1548277859,  # MRP minaret tower (man_made=tower, tower:type=minaret) built by hero-landmarks
 }
 
 # Hero drive-through gate roofs/canopies & overhead junctions excluded from colliders
@@ -70,9 +81,37 @@ COLLIDER_SKIP_WAYS: set[int] = {
     1325466734,  # Roof canopy south of Veteran
 }
 
+# Reference height overrides (way_id -> (height_m, levels))
+REFERENCE_HEIGHT_OVERRIDES: dict[int, tuple[float, int]] = {
+    395824790:  (42.0, 12),  # FIA E: 12-story terracotta landmark tower behind Bundaran
+    395819935:  (30.6, 9),   # FH C: 9-story law tower
+    1047363310: (29.0, 8),   # FISIP C: 8-story tower
+    395819955:  (19.2, 5),   # FKG A: 5 floors
+}
+
+# Primary faculty signage placements:
+# way_id -> (label_text, target_xy_to_face, text_color_key, max_font_size, backing_color_key)
+FACULTY_SIGNS: dict[int, tuple[str, tuple[float, float], str, float, str]] = {
+    395824790:  ("FIA UB",              (71.0, -12.0),  "white", 2.1, "charcoal"),
+    438091352:  ("FAKULTAS HUKUM",      (0.0, 80.0),    "white", 1.5, "navy"),
+    395862492:  ("FISIP UB",            (-80.0, 200.0), "white", 1.9, "charcoal"),
+    1047363310: ("FISIP UB",            (-80.0, 320.0), "white", 1.8, "charcoal"),
+    395819943:  ("FAKULTAS KEDOKTERAN", (50.0, -240.0), "white", 1.6, "navy"),
+    1181055413: ("FKG UB",              (80.0, -400.0), "white", 1.8, "navy"),
+    395824776:  ("FAKULTAS TEKNIK",     (5.0, 250.0),   "gold",  1.6, "charcoal"),
+    438095285:  ("FMIPA UB",            (-100.0, -100.0), "white", 1.8, "navy"),
+    395862507:  ("FIB UB",              (-60.0, 40.0),  "white", 1.7, "charcoal"),
+    395824766:  ("FAKULTAS PERTANIAN",  (-90.0, -170.0), "white", 1.35, "charcoal"),
+    395819960:  ("FAKULTAS PETERNAKAN", (71.0, -12.0),  "white", 1.55, "charcoal"),
+    1047363317: ("FPIK UB",             (-150.0, -70.0), "white", 1.85, "navy"),
+    395862496:  ("FTP UB",              (-200.0, 75.0), "white", 1.85, "charcoal"),
+    403233838:  ("VOKASI UB",           (240.0, -460.0), "gold",  1.75, "navy"),
+    403233860:  ("STUDENT CENTER",      (180.0, 20.0),  "white", 1.45, "charcoal"),
+}
+
 
 # ---------------------------------------------------------------------------
-# Deterministic hash helpers (reproducible builds with zero randomness drift)
+# Deterministic hash & tag helpers
 # ---------------------------------------------------------------------------
 def id_hash(osm_id: int, salt: int = 0) -> int:
     x = (osm_id * 2654435761 + salt * 40503) & 0xFFFFFFFF
@@ -112,12 +151,6 @@ def parse_int_tag(val: str | None) -> int | None:
 # ---------------------------------------------------------------------------
 def poly_area_abs(pts: list[tuple[float, float]]) -> float:
     return abs(signed_area_2d(pts))
-
-
-def poly_bbox(pts: list[tuple[float, float]]) -> tuple[float, float, float, float]:
-    xs = [p[0] for p in pts]
-    ys = [p[1] for p in pts]
-    return min(xs), max(xs), min(ys), max(ys)
 
 
 def oriented_bbox(pts: list[tuple[float, float]]) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], float, float]:
@@ -171,7 +204,6 @@ def offset_polygon_ccw(pts: list[tuple[float, float]], dist: float, max_miter: f
         if l1 < 1e-4 or l2 < 1e-4:
             out.append(p_curr)
             continue
-        # Outward normals for CCW polygon: (dy/L, -dx/L)
         n1x, n1y = e1y / l1, -e1x / l1
         n2x, n2y = e2y / l2, -e2x / l2
         bx, by = n1x + n2x, n1y + n2y
@@ -199,7 +231,6 @@ def is_quasi_rectangular(pts: list[tuple[float, float]]) -> bool:
 
 
 def is_simple_convexish(pts: list[tuple[float, float]]) -> bool:
-    """Rough check to decide whether an inset hipped roof looks clean vs fallback flat."""
     if len(pts) < 3 or len(pts) > 12:
         return False
     _, _, _, hu, hv = oriented_bbox(pts)
@@ -207,6 +238,34 @@ def is_simple_convexish(pts: list[tuple[float, float]]) -> bool:
     if obb_area < 1.0:
         return False
     return (poly_area_abs(pts) / obb_area) >= 0.58
+
+
+def best_edge_facing(pts_ccw: list[tuple[float, float]], target_xy: tuple[float, float], min_len: float = 8.0):
+    """Find the exterior edge best facing target_xy with length >= min_len."""
+    tx, ty = target_xy
+    n = len(pts_ccw)
+    best = None
+    best_score = -1e18
+    for i in range(n):
+        p0 = pts_ccw[i]
+        p1 = pts_ccw[(i + 1) % n]
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        length = math.hypot(dx, dy)
+        if length < 3.0:
+            continue
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        ux, uy = dx / length, dy / length
+        nx, ny = uy, -ux  # outward normal for CCW
+        vx, vy = tx - mx, ty - my
+        vl = math.hypot(vx, vy)
+        dot = (nx * vx + ny * vy) / max(vl, 1e-4)
+        len_bonus = min(length, 32.0) * 0.035
+        len_penalty = -3.0 if length < min_len else 0.0
+        score = dot + len_bonus + len_penalty
+        if score > best_score:
+            best_score = score
+            best = (mx, my, nx, ny, ux, uy, length)
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +292,7 @@ class MeshBucket:
         self.add_face((p0, p1, p2, p3))
 
     def add_box(self, cx: float, cy: float, z0: float, z1: float, hx: float, hy: float,
-                ux: float = 1.0, uy: float = 0.0) -> None:
+                ux: float = 1.0, uy: float = 0.0, cap_bottom: bool = False) -> None:
         vx, vy = -uy, ux
         corners = [
             (cx - ux * hx - vx * hy, cy - uy * hx - vy * hy),
@@ -248,6 +307,9 @@ class MeshBucket:
             self.bm.faces.new((bot[i], bot[j], top[j], top[i]))
         self.bm.faces.new(top)
         self.face_count += 5
+        if cap_bottom:
+            self.bm.faces.new(list(reversed(bot)))
+            self.face_count += 1
 
     def add_extruded_poly(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
                           cap_top: bool = True, cap_bottom: bool = False) -> None:
@@ -312,8 +374,7 @@ class MeshBucket:
 
     def add_ring_band(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
                       outset: float, top_cap: bool = True, bottom_cap: bool = True) -> None:
-        """Add an extruded protruding horizontal band around a CCW polygon."""
-        outer = offset_polygon_ccw(pts_ccw, outset)
+        outer = offset_polygon_ccw(pts_ccw, outset, max_miter=1.8)
         n = len(pts_ccw)
         if len(outer) != n or n < 3:
             return
@@ -330,20 +391,25 @@ class MeshBucket:
                 pass
             if top_cap and it is not None:
                 try:
-                    self.bm.faces.new((ot[i], ot[j], it[j], it[i]))
+                    f = self.bm.faces.new((ot[i], ot[j], it[j], it[i]))
+                    f.normal_update()
+                    if f.normal.z < 0.0:
+                        f.normal_flip()
                     self.face_count += 1
                 except ValueError:
                     pass
             if bottom_cap and ib is not None:
                 try:
-                    self.bm.faces.new((ib[i], ib[j], ob[j], ob[i]))
+                    f = self.bm.faces.new((ib[i], ib[j], ob[j], ob[i]))
+                    f.normal_update()
+                    if f.normal.z > 0.0:
+                        f.normal_flip()
                     self.face_count += 1
                 except ValueError:
                     pass
 
     def add_parapet_wall(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
                          thickness: float = 0.55) -> None:
-        """Add a crisp perimeter roof parapet ring around the top of a flat-roof building."""
         inner = offset_polygon_ccw(pts_ccw, -thickness, max_miter=1.45)
         outer_area = poly_area_abs(pts_ccw)
         inner_area = poly_area_abs(inner)
@@ -358,9 +424,9 @@ class MeshBucket:
         for i in range(n):
             j = (i + 1) % n
             for q_idx, quad in enumerate((
-                (ob[i], ob[j], ot[j], ot[i]),  # outer face
-                (it[i], it[j], ib[j], ib[i]),  # inner face
-                (ot[i], ot[j], it[j], it[i]),  # top rim
+                (ob[i], ob[j], ot[j], ot[i]),
+                (it[i], it[j], ib[j], ib[i]),
+                (ot[i], ot[j], it[j], it[i]),
             )):
                 try:
                     f = self.bm.faces.new(quad)
@@ -374,17 +440,14 @@ class MeshBucket:
 
     def add_hipped_roof(self, pts_ccw: list[tuple[float, float]], z_eave: float, roof_h: float,
                         overhang: float = 0.45) -> bool:
-        """Add a clean oriented hipped roof (with ridge for elongated rects, pyramid for squares/polys)."""
         eave_pts = offset_polygon_ccw(pts_ccw, overhang) if overhang > 0 else pts_ccw
         n = len(eave_pts)
         if n < 3 or poly_area_abs(eave_pts) < 4.0:
             return False
 
-        # For quasi-rectangular footprints, build a crisp architectural ridge-hipped roof
         if is_quasi_rectangular(eave_pts):
             (cx, cy), (ux, uy), (vx, vy), hu, hv = oriented_bbox(eave_pts)
             ridge_half = max(0.0, hu - hv * 0.92)
-            # Four oriented eaves corners (CCW)
             c0 = (cx - ux * hu - vx * hv, cy - uy * hu - vy * hv)
             c1 = (cx + ux * hu - vx * hv, cy + uy * hu - vy * hv)
             c2 = (cx + ux * hu + vx * hv, cy + uy * hu + vy * hv)
@@ -396,14 +459,12 @@ class MeshBucket:
             if ridge_half > 0.6:
                 r0 = self.bm.verts.new((cx - ux * ridge_half, cy - uy * ridge_half, z_eave + roof_h))
                 r1 = self.bm.verts.new((cx + ux * ridge_half, cy + uy * ridge_half, z_eave + roof_h))
-                for fverts in (
-                    (v0, v1, r1, r0),
-                    (v1, v2, r1),
-                    (v2, v3, r0, r1),
-                    (v3, v0, r0),
-                ):
+                for fverts in ((v0, v1, r1, r0), (v1, v2, r1), (v2, v3, r0, r1), (v3, v0, r0)):
                     try:
-                        self.bm.faces.new(fverts)
+                        f = self.bm.faces.new(fverts)
+                        f.normal_update()
+                        if f.normal.z < 0.0:
+                            f.normal_flip()
                         self.face_count += 1
                     except ValueError:
                         pass
@@ -411,13 +472,15 @@ class MeshBucket:
                 apex = self.bm.verts.new((cx, cy, z_eave + roof_h))
                 for a, b in ((v0, v1), (v1, v2), (v2, v3), (v3, v0)):
                     try:
-                        self.bm.faces.new((a, b, apex))
+                        f = self.bm.faces.new((a, b, apex))
+                        f.normal_update()
+                        if f.normal.z < 0.0:
+                            f.normal_flip()
                         self.face_count += 1
                     except ValueError:
                         pass
             return True
 
-        # For other simple footprints, use a clean centroid pyramid hipped roof
         if is_simple_convexish(eave_pts):
             cx, cy = polygon_centroid(eave_pts)
             eave_verts = [self.bm.verts.new((x, y, z_eave)) for (x, y) in eave_pts]
@@ -437,9 +500,8 @@ class MeshBucket:
         return False
 
     def add_window_ribbon(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
-                          outset: float = 0.06, corner_margin: float = 0.45,
-                          min_edge_len: float = 2.6) -> None:
-        """Add slightly proud horizontal window ribbons inset from building corners (zero z-fighting)."""
+                          outset: float = 0.06, corner_margin: float = 0.55,
+                          min_edge_len: float = 2.8) -> None:
         n = len(pts_ccw)
         for i in range(n):
             p0 = pts_ccw[i]
@@ -449,23 +511,17 @@ class MeshBucket:
             if length < min_edge_len:
                 continue
             tx, ty = dx / length, dy / length
-            nx, ny = ty, -tx  # outward normal for CCW polygon
+            nx, ny = ty, -tx
             m = min(corner_margin, length * 0.18)
             ax = p0[0] + tx * m + nx * outset
             ay = p0[1] + ty * m + ny * outset
             bx = p1[0] - tx * m + nx * outset
             by = p1[1] - ty * m + ny * outset
-            self.add_quad(
-                (ax, ay, z0),
-                (bx, by, z0),
-                (bx, by, z1),
-                (ax, ay, z1),
-            )
+            self.add_quad((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1))
 
     def add_vertical_fins(self, pts_ccw: list[tuple[float, float]], z0: float, z1: float,
-                          spacing: float = 4.6, fin_w: float = 0.24, fin_d: float = 0.22,
+                          spacing: float = 4.6, fin_w: float = 0.24, fin_d: float = 0.24,
                           corner_margin: float = 1.6, min_edge_len: float = 7.5) -> None:
-        """Add slim architectural vertical sun-shading fins on major long facades."""
         n = len(pts_ccw)
         half_w = fin_w * 0.5
         for i in range(n):
@@ -488,13 +544,26 @@ class MeshBucket:
                 cy = p0[1] + ty * s + ny * (fin_d * 0.5)
                 self.add_box(cx, cy, z0, z1, half_w, fin_d * 0.5, tx, ty)
 
+    def add_mesh_object(self, obj: bpy.types.Object) -> None:
+        """Transform and absorb a temporary Blender mesh object into this bucket, then delete it."""
+        mat = (
+            Matrix.Translation(obj.location)
+            @ obj.rotation_euler.to_matrix().to_4x4()
+            @ Matrix.Diagonal((obj.scale.x, obj.scale.y, obj.scale.z, 1.0))
+        )
+        obj.data.transform(mat)
+        self.bm.from_mesh(obj.data)
+        self.face_count += len(obj.data.polygons)
+        mesh_data = obj.data
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.meshes.remove(mesh_data)
+
     def finalize(self, collection) -> bpy.types.Object | None:
         if len(self.bm.faces) == 0:
             self.bm.free()
             return None
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=0.002)
-        # Do NOT call recalc_face_normals: every helper builds strict CCW outward winding,
-        # and recalc_face_normals mis-flips open-bottomed shells and detached window quads.
+        # Strict CCW outward winding is guaranteed by construction; do NOT call recalc_face_normals.
         self.bm.normal_update()
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
@@ -507,99 +576,98 @@ class MeshBucket:
 
 
 # ---------------------------------------------------------------------------
-# UB Faculty Classification & Cohesive Architectural Clean & Realistic Style
+# Reference-Accurate Per-Faculty Architectural Styles
 # ---------------------------------------------------------------------------
 FACULTY_STYLES: dict[str, dict] = {
     "FK": {
-        "wall": "white", "cornice": "concrete", "trim": "blue",
-        "window": "dark_glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 5, "fins": True,
+        "wall": "rektorat_white", "cornice": "concrete", "trim": "charcoal",
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 5, "fins": True,
     },
     "FKG": {
-        "wall": "white", "cornice": "white", "trim": "blue",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 5, "fins": True,
+        "wall": "rektorat_white", "cornice": "white", "trim": "navy",
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 5, "fins": True,
     },
     "FH": {
-        "wall": "cream", "cornice": "white", "trim": "terracotta",
-        "window": "dark_glass", "roof_type": "hipped", "roof_mat": "terracotta",
-        "default_levels": 5, "fins": True,
+        "wall": "cream", "cornice": "white", "trim": "charcoal",
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "mixed_fh",
+        "roof_mat": "brown", "default_levels": 5, "fins": True, "louvers": True,
     },
     "FEB": {
-        "wall": "white", "cornice": "white", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 5, "fins": True,
+        "wall": "cream", "cornice": "feb_white", "trim": "charcoal",
+        "fin_mat": "feb_terracotta", "window": "filkom_glass", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 4, "fins": True,
     },
     "FIA": {
-        "wall": "cream", "cornice": "white", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 5, "fins": True,
+        "wall": "fia_terracotta", "cornice": "feb_white", "trim": "charcoal",
+        "fin_mat": "feb_white", "window": "glass_dark", "roof_type": "mixed_fia",
+        "roof_mat": "slate", "default_levels": 5, "fins": True,
     },
     "FISIP": {
-        "wall": "warm_grey", "cornice": "white", "trim": "orange",
-        "window": "dark_glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 6, "fins": True,
+        "wall": "warm_grey", "cornice": "white", "trim": "charcoal",
+        "fin_mat": "fisip_orange", "window": "filkom_glass", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 6, "fins": True,
     },
     "FIB": {
-        "wall": "cream", "cornice": "white", "trim": "terracotta",
-        "window": "glass", "roof_type": "hipped", "roof_mat": "terracotta",
-        "default_levels": 3, "fins": False,
+        "wall": "cream", "cornice": "white", "trim": "brown",
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "hipped",
+        "roof_mat": "brown", "default_levels": 3, "fins": False,
     },
     "FMIPA": {
-        "wall": "white", "cornice": "concrete", "trim": "blue",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 4, "fins": True,
+        "wall": "white", "cornice": "concrete", "trim": "navy",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 4, "fins": True,
     },
     "FT": {
-        "wall": "white", "cornice": "concrete", "trim": "terracotta",
-        "window": "dark_glass", "roof_type": "mixed_ft", "roof_mat": "slate",
-        "default_levels": 4, "fins": True,
+        "wall": "sandstone", "cornice": "concrete", "trim": "charcoal",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "mixed_ft",
+        "roof_mat": "brown", "default_levels": 4, "fins": True,
     },
     "FP": {
         "wall": "cream", "cornice": "white", "trim": "terracotta",
-        "window": "glass", "roof_type": "hipped", "roof_mat": "terracotta",
-        "default_levels": 4, "fins": False,
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "hipped",
+        "roof_mat": "terracotta", "default_levels": 4, "fins": False,
     },
     "FAPET": {
-        "wall": "cream", "cornice": "white", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 4, "fins": True,
+        "wall": "sandstone", "cornice": "white", "trim": "charcoal",
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "mixed_fapet",
+        "roof_mat": "brown", "default_levels": 4, "fins": True,
     },
     "FPIK": {
-        "wall": "white", "cornice": "white", "trim": "blue",
-        "window": "glass", "roof_type": "hipped", "roof_mat": "metal_blue",
-        "default_levels": 4, "fins": False,
+        "wall": "white", "cornice": "white", "trim": "navy",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "hipped",
+        "roof_mat": "slate", "default_levels": 4, "fins": False,
     },
     "FTP": {
-        "wall": "white", "cornice": "concrete", "trim": "orange",
-        "window": "glass", "roof_type": "hipped", "roof_mat": "slate",
-        "default_levels": 4, "fins": False,
+        "wall": "cream", "cornice": "concrete", "trim": "terracotta",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "hipped",
+        "roof_mat": "slate", "default_levels": 4, "fins": False,
     },
     "VOKASI": {
         "wall": "white", "cornice": "white", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 5, "fins": True,
+        "fin_mat": "white", "window": "filkom_glass", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 5, "fins": True,
     },
     "UKM_SUPPORT": {
-        "wall": "cream", "cornice": "white", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 4, "fins": False,
+        "wall": "cream", "cornice": "white", "trim": "charcoal",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 4, "fins": False,
     },
     "ASRAMA": {
         "wall": "cream", "cornice": "white", "trim": "terracotta",
-        "window": "dark_glass", "roof_type": "hipped", "roof_mat": "terracotta",
-        "default_levels": 4, "fins": False,
+        "fin_mat": "white", "window": "glass_dark", "roof_type": "hipped",
+        "roof_mat": "terracotta", "default_levels": 4, "fins": False,
     },
     "UNI_GENERIC": {
-        "wall": "white", "cornice": "concrete", "trim": "navy",
-        "window": "glass", "roof_type": "flat", "roof_mat": "concrete",
-        "default_levels": 3, "fins": False,
+        "wall": "warm_grey", "cornice": "concrete", "trim": "charcoal",
+        "fin_mat": "concrete", "window": "glass_dark", "roof_type": "flat",
+        "roof_mat": "concrete", "default_levels": 3, "fins": False,
     },
 }
 
 
 def classify_ub_faculty(tags: dict) -> str | None:
-    """Return faculty key if building is a UB faculty/campus building, else None (context)."""
     name = (tags.get("name") or "").upper()
     desc = (tags.get("description") or "").upper()
     btype = (tags.get("building") or "").lower()
@@ -659,13 +727,15 @@ def is_small_campus_pavilion(tags: dict, area: float) -> bool:
 
 
 def compute_ub_height(tags: dict, faculty_key: str, area: float, osm_id: int) -> tuple[float, int]:
-    """Compute realistic architectural height (m) and floor count for UB buildings."""
+    if osm_id in REFERENCE_HEIGHT_OVERRIDES:
+        return REFERENCE_HEIGHT_OVERRIDES[osm_id]
+
     levels = parse_int_tag(tags.get("building:levels"))
     h_tag = parse_float_tag(tags.get("height"))
     name = (tags.get("name") or "").upper()
 
     if is_small_campus_pavilion(tags, area) and levels is None:
-        h = 3.8 + (id_hash(osm_id, 7) % 16) * 0.1  # 3.8 - 5.3m
+        h = 3.8 + (id_hash(osm_id, 7) % 16) * 0.1
         return h, 1
 
     if "SPORT CENTER" in name or "GELANGGANG OLAHRAGA" in name:
@@ -674,11 +744,11 @@ def compute_ub_height(tags: dict, faculty_key: str, area: float, osm_id: int) ->
     if levels is not None:
         if levels == 1:
             return 4.5, 1
-        return min(levels * 3.6 + 1.2, 46.0), levels
+        return min(levels * 3.55 + 1.0, 44.0), levels
 
     if h_tag is not None:
         h_clamped = max(3.6, min(h_tag, 42.0))
-        est_lv = max(1, int(round((h_clamped - 1.2) / 3.6)))
+        est_lv = max(1, int(round((h_clamped - 1.0) / 3.55)))
         return h_clamped, est_lv
 
     if "MUSHOLA" in name or "MUSALA" in name or "MASJID" in name:
@@ -694,11 +764,10 @@ def compute_ub_height(tags: dict, faculty_key: str, area: float, osm_id: int) ->
         lv = max(base_lv, 5)
     else:
         lv = base_lv
-    return lv * 3.6 + 1.2, lv
+    return lv * 3.55 + 1.0, lv
 
 
 def compute_context_height(tags: dict, area: float, osm_id: int) -> tuple[float, int, str]:
-    """Compute realistic Malang context building height, floors, and subtype."""
     name = (tags.get("name") or "").upper()
     btype = (tags.get("building") or "yes").lower()
     levels = parse_int_tag(tags.get("building:levels"))
@@ -714,7 +783,7 @@ def compute_context_height(tags: dict, area: float, osm_id: int) -> tuple[float,
         return 15.0, 4, "commercial"
     if "VIVA FUTSAL" in name:
         return 9.2, 2, "commercial"
-    if btype == "mosque" or "MASJID" in name or "MUSHOLLA" in name or "MUSHALLA" in name or "MUSOLLAH" in name:
+    if btype == "mosque" or any(k in name for k in ("MASJID", "MUSHOLLA", "MUSHALLA", "MUSOLLAH")):
         lv = levels or 1
         return max(6.2, min(lv * 3.8 + 2.4, 11.5)), lv, "mosque"
 
@@ -743,7 +812,6 @@ def compute_context_height(tags: dict, area: float, osm_id: int) -> tuple[float,
     if btype == "garage":
         return 3.6, 1, btype
 
-    # Generic context 'building=yes'
     if area > 900:
         lv = 3 if r < 60 else 4
     elif area > 350:
@@ -759,6 +827,54 @@ def compute_context_height(tags: dict, area: float, osm_id: int) -> tuple[float,
 # ---------------------------------------------------------------------------
 # Builders
 # ---------------------------------------------------------------------------
+def add_faculty_sign_if_configured(
+    osm_id: int,
+    pts_ccw: list[tuple[float, float]],
+    h: float,
+    parapet_h: float,
+    buckets: dict[str, MeshBucket],
+) -> None:
+    cfg = FACULTY_SIGNS.get(osm_id)
+    if not cfg:
+        return
+    label, target_xy, text_key, max_size, bg_key = cfg
+    edge = best_edge_facing(pts_ccw, target_xy, min_len=9.0)
+    if edge is None:
+        return
+    mx, my, nx, ny, ux, uy, edge_len = edge
+    size = min(max_size, (edge_len * 0.72) / max(1.0, len(label) * 0.68))
+    if size < 0.75:
+        return
+    # Mount cleanly above/across the upper parapet frieze outside cornices & fins
+    z_sign = h + parapet_h * 0.55 if parapet_h > 0.0 else h - size * 0.65
+    board_w = min(edge_len * 0.84, max(size * len(label) * 0.68 + 1.4, 5.0))
+    board_h = size * 1.65
+    board_d = 0.22
+    out_offset = 0.34
+
+    bcx = mx + nx * (out_offset + board_d * 0.5)
+    bcy = my + ny * (out_offset + board_d * 0.5)
+    bg_bucket = buckets[f"sign_bg_{bg_key}"]
+    bg_bucket.add_box(bcx, bcy, z_sign - board_h * 0.5, z_sign + board_h * 0.5,
+                      board_w * 0.5, board_d * 0.5, ux, uy, cap_bottom=True)
+
+    # 3D text mounted just proud of the signboard face
+    rot_z = math.atan2(ny, nx) + math.pi * 0.5
+    tcx = mx + nx * (out_offset + board_d + 0.05)
+    tcy = my + ny * (out_offset + board_d + 0.05)
+    txt_obj = make_3d_text(
+        name=f"_tmp_sign_{osm_id}",
+        text=label,
+        size=size,
+        depth=0.14,
+        material=None,
+        location=(tcx, tcy, z_sign),
+        rot_z=rot_z,
+        resolution_u=2,
+    )
+    buckets[f"sign_txt_{text_key}"].add_mesh_object(txt_obj)
+
+
 def build_ub_faculty_building(
     pts_ccw: list[tuple[float, float]],
     tags: dict,
@@ -770,7 +886,7 @@ def build_ub_faculty_building(
     if area < 4.0:
         return
     h, levels = compute_ub_height(tags, faculty_key, area, osm_id)
-    h += (id_hash(osm_id, 53) % 7) * 0.014  # prevent coplanar z-fighting between adjacent same-level buildings
+    h += (id_hash(osm_id, 53) % 7) * 0.014
     style = FACULTY_STYLES[faculty_key]
     name = (tags.get("name") or "").upper()
     is_small = is_small_campus_pavilion(tags, area)
@@ -780,98 +896,135 @@ def build_ub_faculty_building(
     wall_b = buckets[f"fac_wall_{style['wall']}"]
     cornice_b = buckets[f"fac_cornice_{style['cornice']}"]
     trim_b = buckets[f"fac_trim_{style['trim']}"]
+    fin_b = buckets[f"fac_fin_{style['fin_mat']}"]
     win_b = buckets[f"fac_win_{style['window']}"]
     plinth_b = buckets["fac_plinth"]
     gold_b = buckets["fac_trim_gold"]
 
-    # Choose roof style (with tasteful variety for FT & large campuses)
+    # Choose authentic roof style per faculty & floor count
     roof_type = style["roof_type"]
     roof_mat_key = style["roof_mat"]
     if roof_type == "mixed_ft":
-        hv = id_hash(osm_id, 31) % 3
-        if hv == 0:
-            roof_type, roof_mat_key = "hipped", "terracotta"
-        elif hv == 1:
-            roof_type, roof_mat_key = "hipped", "slate"
-        else:
+        if levels >= 5:
             roof_type, roof_mat_key = "flat", "concrete"
+        else:
+            hv = id_hash(osm_id, 31) % 3
+            roof_type = "hipped"
+            roof_mat_key = "brown" if hv == 0 else ("terracotta" if hv == 1 else "slate")
+    elif roof_type == "mixed_fia":
+        if levels >= 6:
+            roof_type, roof_mat_key = "flat", "concrete"
+        else:
+            roof_type, roof_mat_key = "hipped", "slate"
+    elif roof_type == "mixed_fh":
+        if levels >= 6:
+            roof_type, roof_mat_key = "flat", "concrete"
+        else:
+            roof_type, roof_mat_key = "hipped", "brown"
+    elif roof_type == "mixed_fapet":
+        if levels >= 5:
+            roof_type, roof_mat_key = "flat", "concrete"
+        else:
+            roof_type, roof_mat_key = "hipped", "brown"
+
     if is_mosque:
         roof_type, roof_mat_key = "hipped", "metal_green"
     elif is_sport:
-        roof_type, roof_mat_key = "hipped", "metal_blue"
+        roof_type, roof_mat_key = "hipped", "slate"
     elif is_small and roof_type == "flat":
-        roof_type, roof_mat_key = "hipped", "terracotta"
+        roof_type, roof_mat_key = "hipped", "brown"
 
-    # Base plinth slightly sunk (-0.25m) to prevent any floating seams
-    plinth_h = 0.48 if (levels >= 2 and not is_small) else 0.25
+    # Ground-anchored dark charcoal/grey plinth
+    plinth_h = 0.52 if (levels >= 2 and not is_small) else 0.25
     plinth_pts = offset_polygon_ccw(pts_ccw, 0.16)
     plinth_b.add_extruded_poly(plinth_pts, -0.25, plinth_h, cap_top=True, cap_bottom=False)
 
-    # Main wall shell
+    # Main wall body
     wall_b.add_extruded_poly(pts_ccw, -0.10, h, cap_top=(roof_type == "flat"), cap_bottom=False)
 
-    # Floor slab cornices & reflective window ribbons (proud of wall: zero z-fighting!)
+    # Window ribbons, horizontal louvers/cornices, vertical fins
     if not is_small and not is_sport:
-        floor_h = (h - 0.6) / max(1, levels)
+        floor_h = (h - 0.65) / max(1, levels)
+        has_louvers = bool(style.get("louvers")) and levels >= 4
         for lv in range(levels):
-            zf0 = 0.48 + lv * floor_h
-            # Window ribbon inset cleanly from building corners so masonry corner pilasters read sharply
-            wz0 = zf0 + floor_h * (0.28 if lv == 0 else 0.24)
+            zf0 = 0.52 + lv * floor_h
+            wz0 = zf0 + floor_h * (0.26 if lv == 0 else 0.22)
             wz1 = zf0 + floor_h * 0.78
-            if wz1 - wz0 >= 0.85:
-                win_b.add_window_ribbon(pts_ccw, wz0, wz1, outset=0.06, corner_margin=0.55, min_edge_len=2.8)
-            # Crisp horizontal floor cornice band between floors
+            if wz1 - wz0 >= 0.80:
+                win_b.add_window_ribbon(pts_ccw, wz0, wz1, outset=0.06, corner_margin=0.60, min_edge_len=2.8)
             if lv < levels - 1:
-                cz0 = zf0 + floor_h - 0.14
-                cz1 = cz0 + 0.28
-                cornice_b.add_ring_band(pts_ccw, cz0, cz1, outset=0.13)
+                cz0 = zf0 + floor_h - 0.16
+                cz1 = cz0 + 0.30
+                cornice_b.add_ring_band(pts_ccw, cz0, cz1, outset=0.14)
+            # Crisp horizontal sun-shading louver blade on FH/louvered blocks
+            if has_louvers and lv >= 1:
+                lz = zf0 + floor_h * 0.56
+                cornice_b.add_ring_band(pts_ccw, lz, lz + 0.12, outset=0.22)
 
-        # Signature UB vertical sun-shading fins on taller major facades
-        if style["fins"] and levels >= 4 and area >= 320.0:
-            fin_b = buckets["fac_cornice_white"] if style["wall"] == "white" else buckets["fac_cornice_concrete"]
-            fin_b.add_vertical_fins(pts_ccw, 0.55, h - 0.65, spacing=5.2, fin_w=0.24, fin_d=0.24)
+        # Vertical architectural fins (FISIP orange, FEB terracotta, FIA off-white, FK/FKG white, etc.)
+        if style["fins"] and levels >= 4 and area >= 280.0:
+            spacing = 4.2 if faculty_key in ("FISIP", "FEB", "FIA") else 5.2
+            fin_d = 0.32 if faculty_key in ("FISIP", "FEB") else 0.24
+            fin_b.add_vertical_fins(pts_ccw, 0.55, h - 0.55, spacing=spacing, fin_w=0.24, fin_d=fin_d)
+
+        # Special dark glass atrium bay feature on FIA E (12-story terracotta landmark tower)
+        if osm_id == 395824790:
+            edge = best_edge_facing(pts_ccw, (71.0, -12.0), min_len=8.0)
+            if edge is not None:
+                mx, my, nx, ny, ux, uy, elen = edge
+                bay_w = min(elen * 0.42, 11.5)
+                bcx = mx + nx * 0.36
+                bcy = my + ny * 0.36
+                win_b.add_box(bcx, bcy, 1.0, h - 1.2, bay_w * 0.5, 0.36, ux, uy)
+                # Off-white portal frame around atrium bay
+                frame_b = buckets["fac_cornice_feb_white"]
+                frame_b.add_box(mx - ux * (bay_w * 0.5 + 0.35) + nx * 0.44,
+                                my - uy * (bay_w * 0.5 + 0.35) + ny * 0.44,
+                                0.5, h - 0.4, 0.35, 0.44, ux, uy)
+                frame_b.add_box(mx + ux * (bay_w * 0.5 + 0.35) + nx * 0.44,
+                                my + uy * (bay_w * 0.5 + 0.35) + ny * 0.44,
+                                0.5, h - 0.4, 0.35, 0.44, ux, uy)
+                frame_b.add_box(bcx + nx * 0.12, bcy + ny * 0.12, h - 1.2, h - 0.4, bay_w * 0.5 + 0.7, 0.48, ux, uy)
 
     elif is_sport:
-        # Clerestory glazing band near top of arena hall
         win_b.add_window_ribbon(pts_ccw, h * 0.68, h * 0.86, outset=0.07, corner_margin=1.2, min_edge_len=4.0)
-        trim_b.add_ring_band(pts_ccw, h * 0.58, h * 0.64, outset=0.16)
+        trim_b.add_ring_band(pts_ccw, h * 0.58, h * 0.65, outset=0.18)
     elif is_mosque:
-        # Clean arch-height clerestory windows + green trim fascia
         win_b.add_window_ribbon(pts_ccw, h * 0.36, h * 0.66, outset=0.06, corner_margin=0.55, min_edge_len=2.4)
         trim_b.add_ring_band(pts_ccw, h - 0.36, h, outset=0.16)
 
-    # Roof & crown fascia
+    # Roof & crown
+    parapet_h = 0.0
     if roof_type == "flat":
-        parapet_h = 0.95 if levels >= 4 else 0.72
-        # Top accent crown fascia band right at roof edge
-        band_h = 0.68 if levels >= 5 else 0.48
+        parapet_h = 1.25 if levels >= 6 else (0.95 if levels >= 4 else 0.72)
+        band_h = 0.72 if levels >= 5 else 0.48
         trim_b.add_ring_band(pts_ccw, h - band_h, h + 0.18, outset=0.18)
-        # Parapet wall in white/concrete with crisp cap
-        parapet_b = buckets["fac_cornice_white"] if style["wall"] != "warm_grey" else buckets["fac_cornice_concrete"]
+        parapet_b = buckets["fac_cornice_white"] if faculty_key not in ("FIA", "FEB") else buckets["fac_cornice_feb_white"]
         parapet_b.add_parapet_wall(pts_ccw, h, h + parapet_h, thickness=0.60)
-        # Subtle gold pinstripe on tall UB towers (>= 6 floors)
         if levels >= 6:
-            gold_b.add_ring_band(pts_ccw, h + 0.18, h + 0.32, outset=0.21, bottom_cap=False)
-        # Compact rooftop mechanical penthouse on tall buildings for realistic Malang skyline
+            gold_b.add_ring_band(pts_ccw, h + 0.18, h + 0.32, outset=0.22, bottom_cap=False)
         if levels >= 5 and area >= 360.0:
             (cx, cy), (ux, uy), (_, _), hu, hv = oriented_bbox(pts_ccw)
             ph_hx = max(2.2, min(hu * 0.34, 8.0))
             ph_hy = max(1.8, min(hv * 0.32, 5.5))
-            ph_h = 2.6 if levels >= 7 else 2.0
+            ph_h = 2.8 if levels >= 7 else 2.0
             buckets["fac_wall_warm_grey"].add_box(cx, cy, h, h + ph_h, ph_hx, ph_hy, ux, uy)
-            trim_b.add_box(cx, cy, h + ph_h, h + ph_h + 0.25, ph_hx + 0.18, ph_hy + 0.18, ux, uy)
+            trim_b.add_box(cx, cy, h + ph_h, h + ph_h + 0.28, ph_hx + 0.20, ph_hy + 0.20, ux, uy)
     else:
         roof_b = buckets[f"fac_roof_{roof_mat_key}"]
-        # Eave fascia trim
         trim_b.add_ring_band(pts_ccw, h - 0.38, h + 0.06, outset=0.20)
         _, _, _, hu, hv = oriented_bbox(pts_ccw)
         slope_h = max(1.8, min(hv * 0.46, 5.2 if not is_small else 2.3))
         if is_mosque:
             slope_h = max(2.8, min(hv * 0.65, 5.5))
-        ok = roof_b.add_hipped_roof(pts_ccw, h, slope_h, overhang=0.60 if not is_small else 0.45)
+        ok = roof_b.add_hipped_roof(pts_ccw, h, slope_h, overhang=0.62 if not is_small else 0.45)
         if not ok:
             buckets["fac_roof_concrete"].add_extruded_poly(pts_ccw, h, h + 0.35, cap_top=True)
-            trim_b.add_parapet_wall(pts_ccw, h, h + 0.72, thickness=0.52)
+            parapet_h = 0.72
+            trim_b.add_parapet_wall(pts_ccw, h, h + parapet_h, thickness=0.52)
+
+    # Crisp 3D signage on primary faculty building
+    add_faculty_sign_if_configured(osm_id, pts_ccw, h, parapet_h, buckets)
 
 
 def build_context_building(
@@ -884,7 +1037,7 @@ def build_context_building(
     if area < 4.0:
         return
     h, levels, subtype = compute_context_height(tags, area, osm_id)
-    h += (id_hash(osm_id, 59) % 7) * 0.012  # prevent coplanar z-fighting between adjacent same-level buildings
+    h += (id_hash(osm_id, 59) % 7) * 0.012
     rh = id_hash(osm_id, 43)
 
     if subtype == "mosque":
@@ -900,15 +1053,13 @@ def build_context_building(
         wm = rh % 10
         wall_key = "cream" if wm < 4 else ("white" if wm < 8 else "warm_grey")
         rm = (rh >> 4) % 10
-        roof_key = "terracotta" if rm < 6 else ("slate" if rm < 9 else "concrete")
+        roof_key = "terracotta" if rm < 5 else ("brown" if rm < 7 else ("slate" if rm < 9 else "concrete"))
 
     wall_b = buckets[f"ctx_wall_{wall_key}"]
     roof_b = buckets[f"ctx_roof_{roof_key}"]
 
-    # Simple solid wall body sunk slightly (-0.15m) so zero floating gaps on terrain
     wall_b.add_extruded_poly(pts_ccw, -0.15, h, cap_top=(roof_key == "concrete"), cap_bottom=False)
 
-    # Lightweight window ribbons on larger/taller context buildings (shops, hotels, apartments, schools)
     if levels >= 3 or (area >= 140.0 and h >= 6.8) or subtype in ("hotel", "apartments", "commercial"):
         win_b = buckets["ctx_win_dark"]
         floor_h = (h - 0.5) / max(1, levels)
@@ -919,7 +1070,6 @@ def build_context_building(
             if wz1 - wz0 >= 0.8:
                 win_b.add_window_ribbon(pts_ccw, wz0, wz1, outset=0.05, corner_margin=0.65, min_edge_len=3.6)
 
-    # Roof
     if roof_key == "concrete":
         roof_b.add_parapet_wall(pts_ccw, h, h + 0.65, thickness=0.45)
     else:
@@ -931,7 +1081,6 @@ def build_context_building(
 
 
 def build_raised_canopy(pts_ccw: list[tuple[float, float]], buckets: dict[str, MeshBucket], height: float = 5.4) -> None:
-    """Build a thin raised canopy roof (`building=roof`) instead of a solid ground-blocking box."""
     buckets["ctx_roof_slate"].add_extruded_poly(pts_ccw, height, height + 0.42, cap_top=True, cap_bottom=True)
 
 
@@ -948,38 +1097,59 @@ def main() -> None:
     hero_skip_ways = HERO_OSM_WAYS | hero_member_ways
 
     col_fac = get_or_create_collection("UB_Faculties")
+    col_signs = get_or_create_collection("UB_Signs")
     col_ctx = get_or_create_collection("Context_Buildings")
 
-    # Build direct per-material bmesh buckets for minimal draw calls
     buckets: dict[str, MeshBucket] = {
-        # UB Faculty materials
-        "fac_wall_white":       MeshBucket("UB_Faculties_Walls_White", palette["ub_white_plaster"]),
-        "fac_wall_cream":       MeshBucket("UB_Faculties_Walls_Cream", palette["ub_cream_plaster"]),
-        "fac_wall_warm_grey":   MeshBucket("UB_Faculties_Walls_WarmGrey", palette["ub_warm_grey"]),
-        "fac_plinth":           MeshBucket("UB_Faculties_Plinth_DarkGrey", palette["ub_dark_grey"]),
-        "fac_cornice_white":    MeshBucket("UB_Faculties_Cornices_White", palette["ub_white_plaster"]),
-        "fac_cornice_concrete": MeshBucket("UB_Faculties_Cornices_Concrete", palette["ub_concrete"]),
-        "fac_trim_navy":        MeshBucket("UB_Faculties_Trim_Navy", palette["ub_navy"]),
-        "fac_trim_blue":        MeshBucket("UB_Faculties_Trim_Blue", palette["ub_blue_accent"]),
-        "fac_trim_terracotta":  MeshBucket("UB_Faculties_Trim_Terracotta", palette["ub_terracotta"]),
-        "fac_trim_orange":      MeshBucket("UB_Faculties_Trim_Orange", palette["ub_orange_accent"]),
-        "fac_trim_gold":        MeshBucket("UB_Faculties_Trim_Gold", palette["ub_gold"]),
-        "fac_win_glass":        MeshBucket("UB_Faculties_Windows_Glass", palette["ub_glass"]),
-        "fac_win_dark_glass":   MeshBucket("UB_Faculties_Windows_DarkGlass", palette["ub_dark_glass"]),
-        "fac_roof_terracotta":  MeshBucket("UB_Faculties_Roofs_Terracotta", palette["ub_roof_terracotta"]),
-        "fac_roof_slate":       MeshBucket("UB_Faculties_Roofs_Slate", palette["ub_roof_slate"]),
-        "fac_roof_metal_blue":  MeshBucket("UB_Faculties_Roofs_MetalBlue", palette["ub_roof_metal_blue"]),
-        "fac_roof_metal_green": MeshBucket("UB_Faculties_Roofs_MetalGreen", palette["ub_roof_metal_green"]),
-        "fac_roof_concrete":    MeshBucket("UB_Faculties_Roofs_Concrete", palette["ub_concrete"]),
-        # Context neighborhood materials
-        "ctx_wall_white":       MeshBucket("Context_Walls_White", palette["ub_white_plaster"]),
-        "ctx_wall_cream":       MeshBucket("Context_Walls_Cream", palette["ub_cream_plaster"]),
-        "ctx_wall_warm_grey":   MeshBucket("Context_Walls_WarmGrey", palette["ub_warm_grey"]),
-        "ctx_win_dark":         MeshBucket("Context_Windows_DarkGlass", palette["ub_dark_glass"]),
-        "ctx_roof_terracotta":  MeshBucket("Context_Roofs_Terracotta", palette["ub_roof_terracotta"]),
-        "ctx_roof_slate":       MeshBucket("Context_Roofs_Slate", palette["ub_roof_slate"]),
-        "ctx_roof_metal_green": MeshBucket("Context_Roofs_MetalGreen", palette["ub_roof_metal_green"]),
-        "ctx_roof_concrete":    MeshBucket("Context_Roofs_Concrete", palette["ub_concrete"]),
+        # UB Faculty Walls
+        "fac_wall_white":          MeshBucket("UB_Faculties_Walls_White", palette["ub_white_plaster"]),
+        "fac_wall_rektorat_white": MeshBucket("UB_Faculties_Walls_MedicalWhite", palette["rektorat_white"]),
+        "fac_wall_cream":          MeshBucket("UB_Faculties_Walls_Cream", palette["ub_cream_plaster"]),
+        "fac_wall_warm_grey":      MeshBucket("UB_Faculties_Walls_WarmGrey", palette["ub_warm_grey"]),
+        "fac_wall_sandstone":      MeshBucket("UB_Faculties_Walls_Sandstone", palette["bundaran_sandstone"]),
+        "fac_wall_fia_terracotta": MeshBucket("UB_Faculties_Walls_FIATerracotta", palette["fia_terracotta"]),
+        # Base plinth
+        "fac_plinth":              MeshBucket("UB_Faculties_Plinth_Charcoal", palette["feb_charcoal"]),
+        # Cornices, louvers & frames
+        "fac_cornice_white":       MeshBucket("UB_Faculties_Cornices_White", palette["ub_white_plaster"]),
+        "fac_cornice_feb_white":   MeshBucket("UB_Faculties_Cornices_TrimWhite", palette["feb_trim_white"]),
+        "fac_cornice_concrete":    MeshBucket("UB_Faculties_Cornices_Concrete", palette["ub_concrete"]),
+        # Vertical architectural fins
+        "fac_fin_white":           MeshBucket("UB_Faculties_Fins_White", palette["ub_white_plaster"]),
+        "fac_fin_feb_white":       MeshBucket("UB_Faculties_Fins_TrimWhite", palette["feb_trim_white"]),
+        "fac_fin_concrete":        MeshBucket("UB_Faculties_Fins_Concrete", palette["ub_concrete"]),
+        "fac_fin_feb_terracotta":  MeshBucket("UB_Faculties_Fins_FEBTerracotta", palette["feb_terracotta"]),
+        "fac_fin_fisip_orange":    MeshBucket("UB_Faculties_Fins_FISIPOrange", palette["fisip_orange"]),
+        # Crown trim bands
+        "fac_trim_charcoal":       MeshBucket("UB_Faculties_Trim_Charcoal", palette["feb_charcoal"]),
+        "fac_trim_navy":           MeshBucket("UB_Faculties_Trim_Navy", palette["ub_navy"]),
+        "fac_trim_terracotta":     MeshBucket("UB_Faculties_Trim_Terracotta", palette["feb_terracotta"]),
+        "fac_trim_brown":          MeshBucket("UB_Faculties_Trim_Brown", palette["rektorat_roof_brown"]),
+        "fac_trim_gold":           MeshBucket("UB_Faculties_Trim_Gold", palette["sign_gold_3d"]),
+        # Realistic dark reflective windows (NO bright blue boxes!)
+        "fac_win_glass_dark":      MeshBucket("UB_Faculties_Windows_RealisticDark", palette["glass_realistic_dark"]),
+        "fac_win_filkom_glass":    MeshBucket("UB_Faculties_Windows_CharcoalGlass", palette["filkom_glass_dark"]),
+        # Roofs
+        "fac_roof_terracotta":     MeshBucket("UB_Faculties_Roofs_Terracotta", palette["ub_roof_terracotta"]),
+        "fac_roof_brown":          MeshBucket("UB_Faculties_Roofs_DarkBrown", palette["rektorat_roof_brown"]),
+        "fac_roof_slate":          MeshBucket("UB_Faculties_Roofs_Slate", palette["ub_roof_slate"]),
+        "fac_roof_metal_green":    MeshBucket("UB_Faculties_Roofs_MetalGreen", palette["ub_roof_metal_green"]),
+        "fac_roof_concrete":       MeshBucket("UB_Faculties_Roofs_Concrete", palette["ub_concrete"]),
+        # 3D Faculty Signage (merged into 4 tiny draw calls!)
+        "sign_bg_charcoal":        MeshBucket("UB_Signs_Backing_Charcoal", palette["feb_charcoal"]),
+        "sign_bg_navy":            MeshBucket("UB_Signs_Backing_Navy", palette["ub_navy"]),
+        "sign_txt_white":          MeshBucket("UB_Signs_Text_White", palette["sign_white_3d"]),
+        "sign_txt_gold":           MeshBucket("UB_Signs_Text_Gold", palette["sign_gold_3d"]),
+        # Context surrounding Malang neighborhood
+        "ctx_wall_white":          MeshBucket("Context_Walls_White", palette["ub_white_plaster"]),
+        "ctx_wall_cream":          MeshBucket("Context_Walls_Cream", palette["ub_cream_plaster"]),
+        "ctx_wall_warm_grey":      MeshBucket("Context_Walls_WarmGrey", palette["ub_warm_grey"]),
+        "ctx_win_dark":            MeshBucket("Context_Windows_RealisticDark", palette["glass_realistic_dark"]),
+        "ctx_roof_terracotta":     MeshBucket("Context_Roofs_Terracotta", palette["ub_roof_terracotta"]),
+        "ctx_roof_brown":          MeshBucket("Context_Roofs_DarkBrown", palette["rektorat_roof_brown"]),
+        "ctx_roof_slate":          MeshBucket("Context_Roofs_Slate", palette["ub_roof_slate"]),
+        "ctx_roof_metal_green":    MeshBucket("Context_Roofs_MetalGreen", palette["ub_roof_metal_green"]),
+        "ctx_roof_concrete":       MeshBucket("Context_Roofs_Concrete", palette["ub_concrete"]),
     }
 
     skipped_hero_ways = 0
@@ -987,6 +1157,7 @@ def main() -> None:
     skipped_extra_ways = 0
     built_faculty = 0
     built_context = 0
+    signs_placed = 0
     faculty_breakdown: dict[str, int] = {}
 
     # 1. Process all building ways
@@ -1015,6 +1186,8 @@ def main() -> None:
         if faculty_key is not None:
             build_ub_faculty_building(pts_ccw, tags, wid, faculty_key, buckets)
             built_faculty += 1
+            if wid in FACULTY_SIGNS:
+                signs_placed += 1
             faculty_breakdown[faculty_key] = faculty_breakdown.get(faculty_key, 0) + 1
         else:
             build_context_building(pts_ccw, tags, wid, buckets)
@@ -1044,12 +1217,11 @@ def main() -> None:
                 build_context_building(pts_ccw, tags, rid * 10 + pidx, buckets)
                 built_context += 1
 
-    # Finalize visual meshes into tidy collections
     total_visual_verts = 0
     total_visual_tris = 0
     visual_objects: list[bpy.types.Object] = []
     for key, b in buckets.items():
-        col = col_fac if key.startswith("fac_") else col_ctx
+        col = col_signs if key.startswith("sign_") else (col_fac if key.startswith("fac_") else col_ctx)
         obj = b.finalize(col)
         if obj is not None:
             visual_objects.append(obj)
@@ -1058,7 +1230,6 @@ def main() -> None:
             total_visual_verts += len(me.vertices)
             total_visual_tris += len(me.loop_triangles)
 
-    # Save visual module .blend and export ub-buildings.glb
     blend_path = MODULES_DIR / "ub_buildings.blend"
     save_blend(blend_path)
 
@@ -1066,7 +1237,7 @@ def main() -> None:
     export_glb(glb_buildings, selected_only=False, draco=True, draco_level=6)
 
     # -----------------------------------------------------------------------
-    # 3. Build lightweight collision proxy in a clean scene -> ub-colliders.glb
+    # 3. Rebuild lightweight collision proxy -> ub-colliders.glb
     # -----------------------------------------------------------------------
     reset_scene()
     col_colliders = get_or_create_collection("Colliders")
@@ -1078,6 +1249,7 @@ def main() -> None:
     collider_campus_count = 0
     collider_context_count = 0
     collider_skipped_count = 0
+    feb_in_collider = False
 
     for wid, w in ways.items():
         tags = w.get("tags", {})
@@ -1091,12 +1263,12 @@ def main() -> None:
         if len(pts) < 3:
             continue
         pts_ccw = ensure_ccw(pts)
-        area = poly_area_abs(pts_ccw)
-        if area < 4.0:
+        if poly_area_abs(pts_ccw) < 4.0:
             continue
-        # Simplified collision box height (consistent 6.0m walls sufficient for ground vehicles/player)
         is_campus = (wid in HERO_OSM_WAYS) or (wid in hero_member_ways) or (classify_ub_faculty(tags) is not None)
         ch = 10.0 if is_campus else 6.0
+        if wid == 438095296:
+            feb_in_collider = True
         if is_campus:
             b_col_campus.add_extruded_poly(pts_ccw, -0.5, ch, cap_top=True, cap_bottom=False)
             collider_campus_count += 1
@@ -1128,7 +1300,6 @@ def main() -> None:
         if obj is not None:
             collider_objs.append(obj)
 
-    # Outer perimeter invisible boundary walls (±620m E/W, ±530m N/S)
     bx_half, by_half, thick, bh = 620.0, 530.0, 2.0, 8.0
     boundaries = [
         ("Collider_Boundary_North", 0.0, by_half + thick * 0.5, bx_half + thick, thick * 0.5),
@@ -1153,22 +1324,22 @@ def main() -> None:
     glb_colliders = EXPORTS_DIR / "ub-colliders.glb"
     export_glb(glb_colliders, selected_only=False, draco=True, draco_level=6)
 
-    # Summary report
-    print("\n================ CAMPUS BUILDINGS SUMMARY ================")
+    print("\n================ CAMPUS BUILDINGS SUMMARY (POLISH PASS) ================")
     print(f"Blend saved       : {blend_path} ({blend_path.stat().st_size / 1024:.1f} KB)")
     print(f"Visual GLB        : {glb_buildings} ({glb_buildings.stat().st_size / 1024:.1f} KB / {glb_buildings.stat().st_size / (1024*1024):.3f} MB)")
     print(f"Visual meshes     : {len(visual_objects)}, verts={total_visual_verts}, tris={total_visual_tris}")
-    print(f"Skipped hero ways : {skipped_hero_ways} (expected 18)")
-    print(f"Skipped hero rels : {skipped_hero_rels} (expected 4)")
+    print(f"Skipped hero ways : {skipped_hero_ways} (expected {len(HERO_OSM_WAYS)})")
+    print(f"Skipped hero rels : {skipped_hero_rels} (expected {len(HERO_OSM_RELATIONS)})")
     print(f"Skipped extra ways: {skipped_extra_ways} {sorted(EXTRA_SKIP_VISUAL_WAYS)}")
+    print(f"3D faculty signs  : {signs_placed} / {len(FACULTY_SIGNS)}")
     print(f"Built UB faculty  : {built_faculty} footprints")
     print(f"Faculty breakdown : {dict(sorted(faculty_breakdown.items()))}")
     print(f"Built context     : {built_context} footprints")
     print(f"Collider GLB      : {glb_colliders} ({glb_colliders.stat().st_size / 1024:.1f} KB / {glb_colliders.stat().st_size / (1024*1024):.3f} MB)")
     print(f"Collider meshes   : {len(collider_objs)}, verts={total_col_verts}, tris={total_col_tris}")
-    print(f"Collider campus   : {collider_campus_count}, context: {collider_context_count}, skipped canopies/gates: {collider_skipped_count}")
+    print(f"Collider campus   : {collider_campus_count} (FEB 438095296 included={feb_in_collider}), context: {collider_context_count}, skipped canopies/gates: {collider_skipped_count}")
     print(f"Boundary walls    : 4 (+/-{bx_half:.0f}m E/W, +/-{by_half:.0f}m N/S)")
-    print("==========================================================\n")
+    print("========================================================================\n")
 
 
 if __name__ == "__main__":
