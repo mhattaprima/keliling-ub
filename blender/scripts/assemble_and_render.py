@@ -196,8 +196,8 @@ def point_to_segment_dist(px: float, py: float, ax: float, ay: float, bx: float,
     return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
 
 
-def extract_prop_meshes(props_objs: list[bpy.types.Object]) -> dict[str, bpy.types.Mesh]:
-    """Extract prototype mesh datablocks from ub-props.glb by matching parent/object names."""
+def extract_prop_roots_and_meshes(props_objs: list[bpy.types.Object]) -> tuple[dict[str, bpy.types.Object], dict[str, bpy.types.Mesh]]:
+    """Extract prototype root objects and single-mesh datablocks from ub-props.glb."""
     wanted = {
         "angsana": "Prop_Tree_Angsana",
         "palm": "Prop_Tree_Palm",
@@ -206,22 +206,27 @@ def extract_prop_meshes(props_objs: list[bpy.types.Object]) -> dict[str, bpy.typ
         "shelter": "Prop_Beam_Shelter",
         "signpost": "Prop_UB_Signpost",
     }
-    found: dict[str, bpy.types.Mesh] = {}
+    roots: dict[str, bpy.types.Object] = {}
+    meshes: dict[str, bpy.types.Mesh] = {}
     for key, root_name in wanted.items():
         root = next((o for o in props_objs if o.name.startswith(root_name)), None)
         if root is None:
             continue
+        roots[key] = root
         if root.type == "MESH":
-            found[key] = root.data
+            meshes[key] = root.data
         else:
-            child_mesh = next((c for c in root.children if c.type == "MESH"), None)
-            if child_mesh is not None:
-                found[key] = child_mesh.data
-    return found
+            # Prefer full body mesh if multiple children exist (for callers using mesh directly)
+            mesh_children = [c for c in root.children if c.type == "MESH"]
+            if mesh_children:
+                main_child = max(mesh_children, key=lambda c: len(c.data.polygons))
+                meshes[key] = main_child.data
+    return roots, meshes
 
 
 def scatter_campus_props(
     col_props,
+    prop_roots: dict[str, bpy.types.Object],
     prop_meshes: dict[str, bpy.types.Mesh],
     beam_rover_root: bpy.types.Object | None,
     bldg_tree: BVHTree | None,
@@ -301,11 +306,11 @@ def scatter_campus_props(
         ("Rektorat", (-44.0, -3.0), math.radians(-90.0)),
         ("MRP", (152.0, 56.0), math.radians(180.0)),
     ]
-    if "signpost" in prop_meshes:
+    if "signpost" in prop_roots:
         for label, pref_xy, yaw in signpost_targets:
             sx, sy = find_clear_spot(pref_xy, radius=1.2, bldg_tree=bldg_tree, road_tree=road_tree)
             sz = ground_z(sx, sy)
-            spawn_instance(f"UBSignpost_{label}", prop_meshes["signpost"], (sx, sy, sz), yaw, 1.0, col_props)
+            duplicate_hierarchy(prop_roots["signpost"], col_props, f"UBSignpost_{label}", Vector((sx, sy, sz)), rot_z=yaw)
             placed_xy.append((sx, sy, 2.0))
             counts["signpost"] += 1
 
@@ -478,6 +483,7 @@ def build_showcase_studio(
     beam_root: bpy.types.Object | None,
     bike_root: bpy.types.Object | None,
     motor_root: bpy.types.Object | None,
+    prop_roots: dict[str, bpy.types.Object],
     prop_meshes: dict[str, bpy.types.Mesh],
 ):
     """Build a crisp bright outdoor plaza showcase pad at SHOWCASE_ORIGIN for Shot 05."""
@@ -558,14 +564,13 @@ def build_showcase_studio(
                 rot_z=math.radians(190.0),
             )
 
-    if "signpost" in prop_meshes:
-        spawn_instance(
-            "Show_UBSignpost",
-            prop_meshes["signpost"],
-            (ox - 5.15, oy + 1.05, oz + 0.001),
-            math.radians(170.0),
-            1.0,
+    if "signpost" in prop_roots:
+        duplicate_hierarchy(
+            prop_roots["signpost"],
             col_studio,
+            "Show_UBSignpost",
+            Vector((ox - 5.15, oy + 1.05, oz + 0.001)),
+            rot_z=math.radians(170.0),
         )
 
 
@@ -641,13 +646,13 @@ def setup_lighting_and_cameras(col_lc) -> dict[str, bpy.types.Object]:
     # Cameras
     cam_defs = {
         "Cam_01_Overview": ((-240.0, -590.0, 425.0), (45.0, 25.0, 10.0), 30.0),
-        "Cam_02_Gapura": ((-50.5, -402.0, 2.8), (-51.0, -340.0, 5.4), 26.0),
-        "Cam_03_Rektorat": ((116.0, -68.0, 24.0), (-42.0, 18.0, 13.0), 27.0),
-        "Cam_04_MRP_Samkri_FILKOM": ((385.0, -315.0, 108.0), (132.0, -40.0, 16.0), 26.0),
+        "Cam_02_Gapura": ((-50.5, -398.0, 3.2), (-51.0, -340.0, 6.2), 26.0),
+        "Cam_03_Rektorat": ((105.0, -56.0, 21.5), (-35.0, 14.0, 11.5), 24.0),
+        "Cam_04_MRP_Samkri_FILKOM": ((360.0, -290.0, 96.0), (128.0, -42.0, 18.0), 26.0),
         "Cam_05_Showcase": (
-            (SHOWCASE_ORIGIN.x + 0.45, SHOWCASE_ORIGIN.y - 12.2, 2.05),
-            (SHOWCASE_ORIGIN.x + 0.5, SHOWCASE_ORIGIN.y + 0.25, 1.02),
-            33.0,
+            (SHOWCASE_ORIGIN.x + 0.55, SHOWCASE_ORIGIN.y - 13.8, 2.05),
+            (SHOWCASE_ORIGIN.x + 0.65, SHOWCASE_ORIGIN.y + 0.25, 1.05),
+            32.0,
         ),
     }
     cams = {}
@@ -724,7 +729,7 @@ def main():
     motor_objs = import_glb_into_collection(EXPORTS_DIR / "ub-motorcycle.glb", col_templates)
 
     # Identify roots & prop prototype meshes
-    prop_meshes = extract_prop_meshes(props_objs)
+    prop_roots, prop_meshes = extract_prop_roots_and_meshes(props_objs)
     student_root = next((o for o in student_objs if o.name.startswith("Student_Root")), None)
     beam_root = next((o for o in beam_objs if o.name.startswith("BeamRover_Root")), None)
     bike_root = next((o for o in bike_objs if o.name.startswith("Bicycle_Root")), None)
@@ -744,11 +749,12 @@ def main():
     walkway_tree = make_bvh_from_objects(walkway_meshes)
     green_tree = make_bvh_from_objects(green_meshes)
 
-    counts = scatter_campus_props(col_props, prop_meshes, beam_root, bldg_tree, road_tree, walkway_tree, green_tree)
+    counts = scatter_campus_props(col_props, prop_roots, prop_meshes, beam_root, bldg_tree, road_tree, walkway_tree, green_tree)
     print("Scattered counts:", counts)
 
-    build_horizon_skirt(col_terrain)
-    build_showcase_studio(col_studio, student_root, beam_root, bike_root, motor_root, prop_meshes)
+    if not any("Horizon_Skirt" in o.name for o in terrain_objs):
+        build_horizon_skirt(col_terrain)
+    build_showcase_studio(col_studio, student_root, beam_root, bike_root, motor_root, prop_roots, prop_meshes)
     cams = setup_lighting_and_cameras(col_lc)
     bpy.context.scene.camera = cams["Cam_01_Overview"]
 
