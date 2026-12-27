@@ -1353,59 +1353,69 @@ def build_props(mats, col):
     for p0, p1, r0, r1 in branch_defs:
         t_pc.add(bm_tube(p0, p1, r0, r1, segs=8), mats["bark_brown"])
 
-    # Layered airy multi-cluster tropical canopy (dark lower + light sunlit upper crowns)
+    # Layered airy multi-cluster tropical canopy (fuller rich dark/mid/sunlit crowns)
     dark_clusters = [
-        (1.9, 1.2, 5.9, (1.85, 1.65, 1.15), 1),
-        (-2.0, 0.9, 6.0, (1.90, 1.60, 1.15), 2),
-        (-0.8, -1.9, 5.7, (1.80, 1.65, 1.10), 3),
-        (1.5, -1.4, 6.3, (1.75, 1.55, 1.05), 4),
-        (0.0, 0.0, 6.4, (2.25, 2.10, 1.25), 5),
-        (2.4, -0.3, 6.1, (1.35, 1.35, 0.95), 6),
-        (-1.9, -0.9, 6.2, (1.40, 1.25, 0.95), 7),
-        (0.4, 2.1, 6.2, (1.50, 1.30, 0.95), 8),
+        (2.0, 1.2, 5.9, (2.00, 1.75, 1.20), 1),
+        (-2.1, 0.9, 6.0, (2.05, 1.70, 1.20), 2),
+        (-0.8, -2.0, 5.7, (1.95, 1.75, 1.15), 3),
+        (1.6, -1.5, 6.3, (1.85, 1.65, 1.10), 4),
+        (0.0, 0.0, 6.4, (2.40, 2.25, 1.30), 5),
+        (2.6, -0.3, 6.1, (1.50, 1.45, 1.00), 6),
+        (-2.1, -0.9, 6.2, (1.55, 1.35, 1.00), 7),
+        (0.4, 2.2, 6.2, (1.65, 1.45, 1.00), 8),
+        (-1.4, 1.9, 6.1, (1.45, 1.40, 0.95), 9),
+        (1.9, 1.8, 6.2, (1.35, 1.30, 0.90), 10),
+    ]
+    rich_mid_clusters = [
+        (1.5, -0.2, 7.1, (1.50, 1.40, 0.95), 21),
+        (-1.6, -0.1, 7.2, (1.55, 1.35, 0.95), 22),
+        (0.0, -1.6, 7.0, (1.55, 1.35, 0.95), 23),
+        (0.2, 1.7, 7.1, (1.50, 1.35, 0.95), 24),
     ]
     light_clusters = [
-        (1.4, 1.1, 7.0, (1.55, 1.40, 1.00), 11),
-        (-1.5, 0.8, 7.1, (1.60, 1.35, 1.00), 12),
-        (-0.5, -1.3, 6.9, (1.55, 1.40, 0.95), 13),
-        (1.3, -1.0, 7.4, (1.45, 1.30, 0.90), 14),
-        (0.0, 0.2, 8.15, (1.85, 1.75, 1.15), 15),
-        (0.6, 1.6, 7.3, (1.25, 1.15, 0.85), 16),
-        (-1.0, 1.6, 7.2, (1.20, 1.20, 0.85), 17),
-        (0.1, -0.4, 8.80, (1.20, 1.15, 0.72), 18),
+        (1.5, 1.2, 7.2, (1.65, 1.50, 1.05), 11),
+        (-1.6, 0.9, 7.3, (1.70, 1.45, 1.05), 12),
+        (-0.5, -1.4, 7.1, (1.65, 1.45, 1.00), 13),
+        (1.4, -1.1, 7.6, (1.55, 1.38, 0.95), 14),
+        (0.0, 0.2, 8.35, (2.00, 1.85, 1.20), 15),
+        (0.7, 1.7, 7.4, (1.35, 1.25, 0.90), 16),
+        (-1.1, 1.7, 7.3, (1.30, 1.28, 0.90), 17),
+        (0.1, -0.4, 9.05, (1.35, 1.25, 0.78), 18),
     ]
     for cx, cy, cz, rad, seed in dark_clusters:
         t_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.14, seed=seed), mats["foliage_dark"], smooth=True, sharp_angle_deg=None)
+    for cx, cy, cz, rad, seed in rich_mid_clusters:
+        t_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.15, seed=seed), mats["shrub_green_rich"], smooth=True, sharp_angle_deg=None)
     for cx, cy, cz, rad, seed in light_clusters:
         t_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.15, seed=seed), mats["foliage_light"], smooth=True, sharp_angle_deg=None)
     t_pc.join_as("Tree_Angsana_Mesh", parent=t_root, location=(0.0, 0.0, 0.0))
     roots.append(t_root)
 
-    # --- 2) Prop_Tree_Palm (~11.0m tall campus palm) ---
+    # --- 2) Prop_Tree_Palm (~12.5m stately Royal Palm) ---
     p_root = make_empty("Prop_Tree_Palm", col, location=(12.0, 0.0, 0.0))
     p_pc = PartCollector(col)
     # Slightly graceful curved ringed trunk (vertical base ring so z >= 0.0 cleanly)
     trunk_pts = []
     trunk_rads = []
-    n_seg = 16
+    n_seg = 18
     for i in range(n_seg + 1):
         t = i / n_seg
         curve = max(0.0, (t - 0.08) / 0.92)
-        x = 0.48 * math.sin(curve * math.pi * 0.65)
-        y = 0.22 * math.sin(curve * math.pi)
-        z = t * 9.35
-        r = 0.30 * (1.0 - 0.50 * t) + (0.04 if i == 0 else 0.0)
+        x = 0.50 * math.sin(curve * math.pi * 0.62)
+        y = 0.24 * math.sin(curve * math.pi)
+        z = t * 10.75
+        r = 0.34 * (1.0 - 0.48 * t) + (0.05 if i == 0 else 0.0)
         trunk_pts.append((x, y, z))
         trunk_rads.append(r)
     p_pc.add(bm_swept_tube(trunk_pts, trunk_rads, segs=10), mats["bark_brown"])
     top = Vector(trunk_pts[-1])
-    # Crown shaft
-    p_pc.add(bm_cyl((top.x, top.y, top.z + 0.30), 0.165, 0.78, segs=10), mats["foliage_dark"])
-    # 14 lush arching pinnate fronds in 3 tropical tiers
+    # Smooth green Royal Palm crownshaft
+    p_pc.add(bm_cyl((top.x, top.y, top.z + 0.42), 0.195, 1.05, segs=12), mats["shrub_green_rich"])
+    # 16 lush arching pinnate fronds in 3 tropical tiers
     for tier_idx, (count, elev_deg, droop, flen, mat_key) in enumerate([
-        (5, -4.0, 1.65, 3.00, "foliage_dark"),
-        (5, 22.0, 1.25, 2.95, "foliage_dark"),
-        (4, 52.0, 0.85, 2.35, "foliage_light"),
+        (6, -6.0, 1.85, 3.35, "foliage_dark"),
+        (6, 20.0, 1.35, 3.25, "shrub_green_rich"),
+        (4, 52.0, 0.85, 2.55, "foliage_light"),
     ]):
         for i in range(count):
             ang = math.radians((360.0 / count) * i + tier_idx * 36.0)
@@ -1677,6 +1687,287 @@ def build_props(mats, col):
         logo_obj.parent = sp_root
 
     roots.append(sp_root)
+
+    # --- 7) Prop_Tree_Flamboyan (~9.0m tropical flowering Delonix regia) ---
+    fl_root = make_empty("Prop_Tree_Flamboyan", col, location=(53.0, 0.0, 0.0))
+    fl_pc = PartCollector(col)
+    fl_pc.add(bm_lathe([
+        (0.52, 0.0), (0.35, 0.60), (0.28, 1.9), (0.24, 3.1), (0.20, 3.8),
+    ], segs=12), mats["bark_brown"])
+    for p0, p1, r0, r1 in [
+        ((0.0, 0.0, 2.9), (2.25, 1.15, 5.4), 0.14, 0.06),
+        ((0.0, 0.0, 3.0), (-2.35, 0.85, 5.5), 0.14, 0.06),
+        ((0.0, 0.0, 2.8), (-0.90, -2.20, 5.2), 0.14, 0.06),
+        ((0.0, 0.0, 3.1), (1.75, -1.65, 5.6), 0.13, 0.06),
+        ((0.0, 0.0, 3.5), (0.10, 0.30, 6.4), 0.13, 0.05),
+    ]:
+        fl_pc.add(bm_tube(p0, p1, r0, r1, segs=8), mats["bark_brown"])
+    # Broad umbrella green under-canopy + vibrant crimson & orange blossom clusters
+    for cx, cy, cz, rad, seed in [
+        (2.3, 1.1, 5.5, (1.85, 1.65, 0.90), 31),
+        (-2.3, 0.8, 5.6, (1.90, 1.60, 0.92), 32),
+        (-0.9, -2.1, 5.3, (1.80, 1.65, 0.88), 33),
+        (1.8, -1.6, 5.7, (1.75, 1.55, 0.88), 34),
+        (0.0, 0.1, 6.1, (2.35, 2.10, 0.95), 35),
+    ]:
+        fl_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.14, seed=seed), mats["shrub_green_rich"], smooth=True, sharp_angle_deg=None)
+    for cx, cy, cz, rad, seed in [
+        (2.1, 1.1, 6.25, (1.65, 1.45, 0.78), 41),
+        (-2.0, 0.9, 6.35, (1.65, 1.40, 0.76), 42),
+        (-0.6, -1.9, 6.05, (1.55, 1.40, 0.72), 43),
+        (0.0, 0.2, 7.15, (2.05, 1.85, 0.88), 44),
+        (1.1, 1.8, 6.50, (1.25, 1.15, 0.65), 45),
+    ]:
+        fl_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.16, seed=seed), mats["flower_crimson"], smooth=True, sharp_angle_deg=None)
+    for cx, cy, cz, rad, seed in [
+        (1.6, -1.3, 6.55, (1.40, 1.25, 0.68), 51),
+        (-1.4, -0.6, 6.80, (1.35, 1.20, 0.65), 52),
+        (0.3, -0.2, 7.80, (1.35, 1.25, 0.62), 53),
+        (-0.9, 1.6, 6.65, (1.15, 1.08, 0.60), 54),
+    ]:
+        fl_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.16, seed=seed), mats["ub_orange_accent"], smooth=True, sharp_angle_deg=None)
+    fl_pc.join_as("Tree_Flamboyan_Mesh", parent=fl_root, location=(0.0, 0.0, 0.0))
+    roots.append(fl_root)
+
+    # --- 8) Prop_DoubleLamp_Banner (~7.6m boulevard double-arm lamp w/ UB banners) ---
+    dl_root = make_empty("Prop_DoubleLamp_Banner", col, location=(64.0, 0.0, 0.0))
+    dl_pc = PartCollector(col)
+    # Chunky stepped base plinth
+    dl_pc.add(bm_cyl((0.0, 0.0, 0.18), 0.28, 0.36, segs=8), mats["ub_concrete"])
+    dl_pc.add(bm_cyl((0.0, 0.0, 0.56), 0.20, 0.44, segs=12), mats["wrought_iron"])
+    dl_pc.add(bm_cyl((0.0, 0.0, 0.84), 0.15, 0.14, segs=12), mats["ub_gold"])
+    # Sturdy tapered dark iron pole
+    dl_pc.add(bm_tube((0.0, 0.0, 0.88), (0.0, 0.0, 7.15), 0.115, 0.068, segs=12), mats["wrought_iron"])
+    # Ornamental center finial
+    dl_pc.add(bm_cyl((0.0, 0.0, 7.22), 0.092, 0.12, segs=12), mats["ub_gold"])
+    dl_pc.add(bm_sphere((0.0, 0.0, 7.42), (0.095, 0.095, 0.16), u_segs=12, v_segs=10), mats["wrought_iron"])
+    dl_pc.add(bm_sphere((0.0, 0.0, 7.60), 0.045, u_segs=10, v_segs=8), mats["ub_gold"])
+    # Twin curved scroll arms + warm classic lantern heads
+    for sx in (-1.0, 1.0):
+        dl_pc.add(bm_swept_tube([
+            (0.0, 0.0, 6.25),
+            (sx * 0.45, 0.0, 6.72),
+            (sx * 0.95, 0.0, 6.98),
+            (sx * 1.18, 0.0, 6.82),
+        ], [0.052, 0.044, 0.036, 0.030], segs=8), mats["wrought_iron"])
+        # Ornamental lower scroll brace
+        dl_pc.add(bm_swept_tube([
+            (0.0, 0.0, 5.75),
+            (sx * 0.42, 0.0, 6.08),
+            (sx * 0.68, 0.0, 6.62),
+        ], 0.022, segs=6), mats["wrought_iron"])
+        # Classic lantern cap + warm glowing diffuser
+        dl_pc.add(bm_cyl((sx * 1.18, 0.0, 6.76), 0.21, 0.09, segs=8), mats["wrought_iron"])
+        dl_pc.add(bm_lathe([(0.16, 6.38), (0.18, 6.72)], segs=8, center=(sx * 1.18, 0.0, 0.0)), mats["lamp_warm_glow"])
+        dl_pc.add(bm_cyl((sx * 1.18, 0.0, 6.35), 0.17, 0.06, segs=8), mats["wrought_iron"])
+        # Dual vertical UB banners hanging at z=3.75..5.45
+        dl_pc.add(bm_tube((0.0, 0.0, 5.42), (sx * 0.72, 0.0, 5.42), 0.022, segs=8), mats["wrought_iron"])
+        dl_pc.add(bm_tube((0.0, 0.0, 3.78), (sx * 0.72, 0.0, 3.78), 0.022, segs=8), mats["wrought_iron"])
+        dl_pc.add(bm_box((sx * 0.41, 0.0, 4.60), (0.58, 0.024, 1.58), bevel=0.004), mats["banner_ub_navy"])
+        dl_pc.add(bm_box((sx * 0.41, 0.0, 5.26), (0.59, 0.030, 0.12), bevel=0.003), mats["banner_ub_gold"])
+        dl_pc.add(bm_box((sx * 0.41, 0.0, 3.94), (0.59, 0.030, 0.14), bevel=0.003), mats["banner_ub_gold"])
+        dl_pc.add(bm_box((sx * 0.41, 0.0, 4.62), (0.34, 0.030, 0.34), rot_euler=(0.0, math.pi * 0.25, 0.0), bevel=0.004), mats["banner_ub_gold"])
+    dl_pc.join_as("DoubleLamp_Banner_Mesh", parent=dl_root, location=(0.0, 0.0, 0.0))
+    roots.append(dl_root)
+
+    # --- 9) Prop_Gazebo_UB (3.4 x 3.4 x 3.6m Javanese campus gazebo) ---
+    gz_root = make_empty("Prop_Gazebo_UB", col, location=(73.0, 0.0, 0.0))
+    gz_pc = PartCollector(col)
+    # Stepped concrete base + timber deck
+    gz_pc.add(bm_box((0.0, 0.0, 0.07), (3.40, 3.40, 0.14), bevel=0.015), mats["ub_concrete"])
+    gz_pc.add(bm_box((0.0, 0.0, 0.19), (3.00, 3.00, 0.10), bevel=0.012), mats["ub_paving"])
+    gz_pc.add(bm_box((0.0, 0.0, 0.26), (2.76, 2.76, 0.06), bevel=0.010), mats["timber_gazebo"])
+    # 4 corner timber columns + stone footings + curved knee braces
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            px, py = sx * 1.24, sy * 1.24
+            gz_pc.add(bm_box((px, py, 0.38), (0.24, 0.24, 0.20), bevel=0.012), mats["ub_concrete"])
+            gz_pc.add(bm_box((px, py, 1.38), (0.14, 0.14, 1.92), bevel=0.012), mats["timber_gazebo"])
+            gz_pc.add(bm_tube((px, py, 1.88), (px - sx * 0.48, py, 2.28), 0.045, segs=6), mats["timber_gazebo"])
+            gz_pc.add(bm_tube((px, py, 1.88), (px, py - sy * 0.48, 2.28), 0.045, segs=6), mats["timber_gazebo"])
+    # Perimeter eaves beam frame
+    for sy in (-1.0, 1.0):
+        gz_pc.add(bm_box((0.0, sy * 1.24, 2.30), (2.68, 0.14, 0.14), bevel=0.010), mats["timber_gazebo"])
+    for sx in (-1.0, 1.0):
+        gz_pc.add(bm_box((sx * 1.24, 0.0, 2.30), (0.14, 2.68, 0.14), bevel=0.010), mats["timber_gazebo"])
+    # Built-in timber benches & low railings on 3 sides (open front +Y!)
+    gz_pc.add(bm_box((0.0, -1.04, 0.66), (2.36, 0.38, 0.05), bevel=0.008), mats["wood_teak"])
+    gz_pc.add(bm_box((0.0, -1.24, 0.96), (2.40, 0.06, 0.06), bevel=0.006), mats["timber_gazebo"])
+    for sx in (-1.0, 1.0):
+        gz_pc.add(bm_box((sx * 1.04, 0.0, 0.66), (0.38, 2.28, 0.05), bevel=0.008), mats["wood_teak"])
+        gz_pc.add(bm_box((sx * 1.24, 0.0, 0.96), (0.06, 2.40, 0.06), bevel=0.006), mats["timber_gazebo"])
+        for ry in (-0.85, -0.28, 0.28, 0.85):
+            gz_pc.add(bm_box((sx * 1.24, ry, 0.62), (0.045, 0.045, 0.66)), mats["timber_gazebo"])
+    for rx in (-0.85, -0.28, 0.28, 0.85):
+        gz_pc.add(bm_box((rx, -1.24, 0.62), (0.045, 0.045, 0.66)), mats["timber_gazebo"])
+
+    # 2-tier Javanese pyramid terracotta roof + finial
+    def _pyramid_tier(w0, w1, z0, z1):
+        bm = bmesh.new()
+        h0, h1 = w0 * 0.5, w1 * 0.5
+        b = [bm.verts.new((-h0, -h0, z0)), bm.verts.new((h0, -h0, z0)), bm.verts.new((h0, h0, z0)), bm.verts.new((-h0, h0, z0))]
+        t = [bm.verts.new((-h1, -h1, z1)), bm.verts.new((h1, -h1, z1)), bm.verts.new((h1, h1, z1)), bm.verts.new((-h1, h1, z1))]
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new((b[i], b[j], t[j], t[i]))
+        bm.faces.new(list(reversed(b)))
+        bm.faces.new(t)
+        return bm
+    gz_pc.add(_pyramid_tier(3.55, 1.55, 2.26, 2.86), mats["ub_roof_terracotta"], smooth=False, sharp_angle_deg=None)
+    gz_pc.add(bm_box((0.0, 0.0, 2.92), (1.42, 1.42, 0.16), bevel=0.010), mats["timber_gazebo"])
+    gz_pc.add(_pyramid_tier(1.75, 0.16, 2.98, 3.52), mats["ub_roof_terracotta"], smooth=False, sharp_angle_deg=None)
+    gz_pc.add(bm_sphere((0.0, 0.0, 3.60), (0.09, 0.09, 0.12), u_segs=10, v_segs=8), mats["ub_gold"])
+    gz_pc.join_as("Gazebo_UB_Mesh", parent=gz_root, location=(0.0, 0.0, 0.0))
+    roots.append(gz_root)
+
+    # --- 10) Prop_Pergola_Selasar (8.0 x 2.8 x 3.1m covered campus walkway) ---
+    pg_root = make_empty("Prop_Pergola_Selasar", col, location=(84.0, 0.0, 0.0))
+    pg_pc = PartCollector(col)
+    # Paved walkway base slab
+    pg_pc.add(bm_box((0.0, 0.0, 0.03), (8.00, 2.60, 0.06), bevel=0.008), mats["ub_paving"])
+    # Low terracotta curb planter along back (-Y) edge with lush shrubs
+    pg_pc.add(bm_box((0.0, -1.26, 0.22), (7.80, 0.44, 0.44), bevel=0.015), mats["ub_terracotta"])
+    for sx_p in (-2.6, -0.8, 0.9, 2.7):
+        pg_pc.add(bm_icosphere((sx_p, -1.26, 0.56), (0.58, 0.28, 0.30), subdivisions=2, noise_amp=0.14, seed=int(sx_p * 10 + 70)), mats["shrub_green_rich"], smooth=True, sharp_angle_deg=None)
+    pg_pc.add(bm_icosphere((0.0, -1.24, 0.58), (0.34, 0.24, 0.26), subdivisions=2, noise_amp=0.15, seed=79), mats["shrub_yellow_gold"], smooth=True, sharp_angle_deg=None)
+    # 4 pairs of dark wrought-iron structural columns
+    for cx in (-3.6, -1.2, 1.2, 3.6):
+        for cy in (-1.04, 1.04):
+            pg_pc.add(bm_box((cx, cy, 0.14), (0.24, 0.24, 0.18), bevel=0.012), mats["ub_concrete"])
+            pg_pc.add(bm_box((cx, cy, 1.48), (0.12, 0.12, 2.54), bevel=0.010), mats["wrought_iron"])
+        # Transverse tie beam
+        pg_pc.add(bm_box((cx, 0.0, 2.74), (0.12, 2.40, 0.12), bevel=0.010), mats["wrought_iron"])
+    # Longitudinal purlins
+    for cy in (-1.04, 0.0, 1.04):
+        pg_pc.add(bm_box((0.0, cy, 2.74 + (0.14 if abs(cy) < 0.1 else 0.0)), (8.00, 0.10, 0.10), bevel=0.008), mats["wrought_iron"])
+    # Slatted pitched canopy roof (dark slate frame + warm terracotta roof slats)
+    for sx_s in (-1.0, 1.0):
+        pg_pc.add(bm_box((0.0, sx_s * 0.72, 2.94), (8.20, 1.56, 0.06), rot_euler=(sx_s * -0.18, 0.0, 0.0), bevel=0.008), mats["ub_roof_slate"])
+    for k in range(17):
+        rx = -3.84 + k * 0.48
+        pg_pc.add(bm_box((rx, 0.0, 2.86), (0.06, 2.82, 0.06), bevel=0.006), mats["ub_terracotta"])
+    # Center ridge cap
+    pg_pc.add(bm_box((0.0, 0.0, 3.09), (8.26, 0.16, 0.08), bevel=0.010), mats["ub_terracotta_dark"])
+    pg_pc.join_as("Pergola_Selasar_Mesh", parent=pg_root, location=(0.0, 0.0, 0.0))
+    roots.append(pg_root)
+
+    # --- 11) Prop_Planter_Shrubs (3.6 x 1.1 x 1.05m terracotta planter w/ flowers) ---
+    pl_root = make_empty("Prop_Planter_Shrubs", col, location=(94.0, 0.0, 0.0))
+    pl_pc = PartCollector(col)
+    pl_pc.add(bm_box((0.0, 0.0, 0.06), (3.60, 1.10, 0.12), bevel=0.012), mats["ub_concrete"])
+    pl_pc.add(bm_box((0.0, 0.0, 0.30), (3.44, 0.96, 0.38), bevel=0.014), mats["ub_terracotta"])
+    pl_pc.add(bm_box((0.0, 0.0, 0.50), (3.56, 1.08, 0.07), bevel=0.012), mats["ub_concrete"])
+    pl_pc.add(bm_box((0.0, 0.0, 0.48), (3.24, 0.78, 0.05)), mats["ub_soil"])
+    # Lush multi-color layered shrubs & flower mounds
+    for cx, cy, cz, rad, mat_key, seed in [
+        (-1.25, 0.0, 0.74, (0.48, 0.38, 0.30), "shrub_green_rich", 101),
+        (-0.45, 0.04, 0.78, (0.52, 0.40, 0.32), "shrub_green_rich", 102),
+        (0.45, -0.04, 0.78, (0.52, 0.40, 0.32), "shrub_green_rich", 103),
+        (1.25, 0.0, 0.74, (0.48, 0.38, 0.30), "shrub_green_rich", 104),
+        (-0.85, 0.12, 0.72, (0.34, 0.28, 0.26), "shrub_yellow_gold", 105),
+        (0.85, -0.10, 0.72, (0.34, 0.28, 0.26), "shrub_yellow_gold", 106),
+        (-0.05, 0.16, 0.86, (0.28, 0.24, 0.22), "flower_crimson", 107),
+        (-1.05, -0.14, 0.84, (0.24, 0.22, 0.20), "flower_crimson", 108),
+        (0.55, 0.14, 0.88, (0.24, 0.20, 0.20), "flower_magenta", 109),
+        (1.15, 0.12, 0.82, (0.25, 0.22, 0.20), "flower_magenta", 110),
+    ]:
+        pl_pc.add(bm_icosphere((cx, cy, cz), rad, subdivisions=2, noise_amp=0.18, seed=seed), mats[mat_key], smooth=True, sharp_angle_deg=None)
+    pl_pc.join_as("Planter_Shrubs_Mesh", parent=pl_root, location=(0.0, 0.0, 0.0))
+    roots.append(pl_root)
+
+    # --- 12) Prop_Fence_UB_Segment (4.5m modular Pagar Kampus UB) ---
+    fn_root = make_empty("Prop_Fence_UB_Segment", col, location=(102.0, 0.0, 0.0))
+    fn_pc = PartCollector(col)
+    # Majapahit brick pilasters at ends (x = ±2.25m, h = 2.1m)
+    for sx in (-1.0, 1.0):
+        px = sx * 2.10
+        fn_pc.add(bm_box((px, 0.0, 0.14), (0.54, 0.54, 0.28), bevel=0.012), mats["ub_concrete"])
+        fn_pc.add(bm_box((px, 0.0, 1.06), (0.44, 0.44, 1.56), bevel=0.014), mats["ub_terracotta"])
+        fn_pc.add(bm_box((px, 0.0, 1.88), (0.52, 0.52, 0.09), bevel=0.010), mats["ub_cream_plaster"])
+        fn_pc.add(bm_box((px, 0.0, 1.98), (0.48, 0.48, 0.10), bevel=0.010), mats["ub_roof_slate"])
+        fn_pc.add(bm_sphere((px, 0.0, 2.08), (0.14, 0.14, 0.08), u_segs=8, v_segs=6), mats["ub_roof_slate"])
+    # Low brick base wall (h = 0.65m) + coping cap
+    fn_pc.add(bm_box((0.0, 0.0, 0.30), (3.88, 0.28, 0.60), bevel=0.008), mats["ub_terracotta"])
+    fn_pc.add(bm_box((0.0, 0.0, 0.63), (3.94, 0.36, 0.08), bevel=0.008), mats["ub_cream_plaster"])
+    # Wrought-iron horizontal rails + vertical picket bars w/ spear tips
+    for rz in (0.78, 1.62):
+        fn_pc.add(bm_box((0.0, 0.0, rz), (3.84, 0.045, 0.045), bevel=0.004), mats["wrought_iron"])
+    for k in range(19):
+        bx = -1.76 + k * 0.1955
+        fn_pc.add(bm_cyl((bx, 0.0, 1.24), 0.014, 1.16, segs=6), mats["wrought_iron"])
+        fn_pc.add(bm_tube((bx, 0.0, 1.82), (bx, 0.0, 1.92), 0.020, 0.003, segs=6), mats["ub_gold"])
+    fn_pc.join_as("Fence_UB_Mesh", parent=fn_root, location=(0.0, 0.0, 0.0))
+    roots.append(fn_root)
+
+    # --- 13) Prop_Halte_UB (5.2 x 2.0 x 2.8m modern UB shuttle shelter) ---
+    hl_root = make_empty("Prop_Halte_UB", col, location=(112.0, 0.0, 0.0))
+    hl_pc = PartCollector(col)
+    # Concrete platform pad
+    hl_pc.add(bm_box((0.0, 0.0, 0.05), (5.20, 2.00, 0.10), bevel=0.012), mats["ub_concrete"])
+    # Structural dark steel posts & rear cantilevered roof arms
+    for px in (-2.25, 0.0, 2.25):
+        hl_pc.add(bm_box((px, -0.78, 1.38), (0.12, 0.12, 2.58), bevel=0.012), mats["wrought_iron"])
+        hl_pc.add(bm_box((px, 0.06, 2.66), (0.10, 1.82, 0.10), bevel=0.010), mats["wrought_iron"])
+    # UB navy roof canopy fascia + warm underside LED strip
+    hl_pc.add(bm_box((0.0, 0.08, 2.74), (5.24, 1.98, 0.16), bevel=0.016), mats["ub_navy"])
+    hl_pc.add(bm_box((0.0, 1.075, 2.74), (5.26, 0.03, 0.045), bevel=0.006), mats["ub_gold"])
+    hl_pc.add(bm_box((0.0, 0.25, 2.645), (4.40, 0.10, 0.025)), mats["lamp_warm_glow"])
+    # Glass back panels
+    for gx in (-1.125, 1.125):
+        hl_pc.add(bm_box((gx, -0.78, 1.38), (2.10, 0.035, 2.00), bevel=0.004), mats["ub_glass"])
+    # Side route-map info board on right edge
+    hl_pc.add(bm_box((2.25, -0.10, 1.35), (0.08, 1.15, 1.75), bevel=0.010), mats["ub_navy"])
+    hl_pc.add(bm_box((2.195, -0.10, 1.35), (0.02, 0.96, 1.38)), mats["qr_panel_white"])
+    # Teak slatted passenger bench inside
+    for lx in (-1.40, -0.25, 0.90):
+        hl_pc.add(bm_box((lx, -0.42, 0.27), (0.06, 0.42, 0.36), bevel=0.006), mats["wrought_iron"])
+    for sy in (-0.54, -0.42, -0.30):
+        hl_pc.add(bm_box((-0.25, sy, 0.48), (2.60, 0.095, 0.038), bevel=0.006), mats["wood_teak"])
+    # Crisp 3D white "HALTE UB" rooftop fascia sign sitting cleanly above the gold stripe (+Y)
+    hl_pc.add(bm_box((0.0, 1.02, 2.91), (1.36, 0.08, 0.24), bevel=0.012), mats["ub_navy"])
+    hl_pc.add(bm_box((0.0, 1.02, 3.04), (1.38, 0.09, 0.025), bevel=0.004), mats["ub_gold"])
+    add_baked_text(
+        hl_pc,
+        "HalteUBSignText",
+        "HALTE UB",
+        size=0.145,
+        depth=0.022,
+        mat=mats["sign_white_3d"],
+        location=(0.0, 1.068, 2.91),
+        rot_z=math.pi,
+        resolution_u=2,
+    )
+    hl_pc.join_as("Halte_UB_Mesh", parent=hl_root, location=(0.0, 0.0, 0.0))
+    roots.append(hl_root)
+
+    # --- 14) Prop_Bollard_Set (4 sleek black/yellow safety bollards @ 1.2m spacing) ---
+    bl_root = make_empty("Prop_Bollard_Set", col, location=(120.0, 0.0, 0.0))
+    bl_pc = PartCollector(col)
+    for bx in (-1.8, -0.6, 0.6, 1.8):
+        bl_pc.add(bm_cyl((bx, 0.0, 0.025), 0.115, 0.05, segs=12), mats["ub_concrete"])
+        bl_pc.add(bm_tube((bx, 0.0, 0.05), (bx, 0.0, 0.84), 0.068, 0.058, segs=12), mats["wrought_iron"])
+        bl_pc.add(bm_cyl((bx, 0.0, 0.68), 0.064, 0.09, segs=12), mats["curb_ub_yellow"])
+        bl_pc.add(bm_sphere((bx, 0.0, 0.84), 0.058, u_segs=12, v_segs=8), mats["wrought_iron"])
+    bl_pc.join_as("Bollard_Set_Mesh", parent=bl_root, location=(0.0, 0.0, 0.0))
+    roots.append(bl_root)
+
+    # --- 15) Prop_TrashBin_Pair (organic green + inorganic yellow campus bins) ---
+    tb_root = make_empty("Prop_TrashBin_Pair", col, location=(126.0, 0.0, 0.0))
+    tb_pc = PartCollector(col)
+    # Steel twin stand frame
+    tb_pc.add(bm_box((-0.52, 0.0, 0.03), (0.28, 0.30, 0.06), bevel=0.008), mats["wrought_iron"])
+    tb_pc.add(bm_box((0.52, 0.0, 0.03), (0.28, 0.30, 0.06), bevel=0.008), mats["wrought_iron"])
+    for sx in (-1.0, 1.0):
+        tb_pc.add(bm_cyl((sx * 0.52, 0.0, 0.48), 0.028, 0.90, segs=8), mats["wrought_iron"])
+    tb_pc.add(bm_box((0.0, 0.0, 0.92), (1.12, 0.055, 0.055), bevel=0.006), mats["wrought_iron"])
+    # Organic (green) & Inorganic (yellow) cylindrical hooded bins
+    for sx, bmat in [(-0.28, "ub_mosque_green"), (0.28, "curb_ub_yellow")]:
+        tb_pc.add(bm_cyl((sx, 0.0, 0.44), 0.19, 0.62, segs=14), mats[bmat])
+        tb_pc.add(bm_cyl((sx, 0.0, 0.76), 0.205, 0.08, segs=14), mats["wrought_iron"])
+        tb_pc.add(bm_box((sx, 0.0, 0.84), (0.36, 0.28, 0.14), bevel=0.045), mats[bmat])
+        tb_pc.add(bm_box((sx, 0.145, 0.84), (0.22, 0.03, 0.08), bevel=0.006), mats["beam_black"])
+    tb_pc.join_as("TrashBin_Pair_Mesh", parent=tb_root, location=(0.0, 0.0, 0.0))
+    roots.append(tb_root)
 
     return roots
 
