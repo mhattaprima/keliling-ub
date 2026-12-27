@@ -340,6 +340,18 @@ def get_ub_palette() -> dict[str, object]:
         "sign_white_3d":        ((0.95, 0.95, 0.94, 1.0), 0.35, 0.05),
         "curb_ub_blue":         ((0.06, 0.24, 0.58, 1.0), 0.72, 0.0),
         "curb_ub_yellow":       ((0.84, 0.64, 0.08, 1.0), 0.72, 0.0),
+        # Polish Pass 2 — Ornaments, Landscaping & Malang Horizon PBR materials
+        "shrub_green_rich":     ((0.09, 0.30, 0.08, 1.0), 0.86, 0.0),
+        "shrub_yellow_gold":    ((0.76, 0.58, 0.08, 1.0), 0.82, 0.0),
+        "flower_crimson":       ((0.74, 0.10, 0.16, 1.0), 0.78, 0.0),
+        "flower_magenta":       ((0.72, 0.12, 0.44, 1.0), 0.78, 0.0),
+        "timber_gazebo":        ((0.32, 0.18, 0.09, 1.0), 0.76, 0.0),
+        "wrought_iron":         ((0.06, 0.065, 0.075, 1.0), 0.42, 0.78),
+        "hvac_metal":           ((0.64, 0.66, 0.69, 1.0), 0.44, 0.55),
+        "banner_ub_navy":       ((0.04, 0.14, 0.38, 1.0), 0.62, 0.0),
+        "banner_ub_gold":       ((0.86, 0.66, 0.12, 1.0), 0.46, 0.25),
+        "lamp_warm_glow":       ((1.0, 0.92, 0.72, 1.0), 0.15, 0.0),
+        "malang_hill_haze":     ((0.26, 0.36, 0.32, 1.0), 0.95, 0.0),
     }
     palette = {}
     for name, (col, rough, met) in defs.items():
@@ -351,6 +363,8 @@ def get_ub_palette() -> dict[str, object]:
             em, es = (0.95, 0.08, 0.08, 1.0), 1.8
         elif name == "water_jet_white":
             em, es = (0.80, 0.90, 1.0, 1.0), 0.35
+        elif name == "lamp_warm_glow":
+            em, es = (1.0, 0.90, 0.65, 1.0), 3.0
         palette[name] = make_pbr_material(name, col, roughness=rough, metallic=met, emission=em, emission_strength=es)
     return palette
 
