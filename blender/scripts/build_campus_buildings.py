@@ -240,6 +240,49 @@ def is_simple_convexish(pts: list[tuple[float, float]]) -> bool:
     return (poly_area_abs(pts) / obb_area) >= 0.58
 
 
+def point_in_poly(x: float, y: float, poly: list[tuple[float, float]]) -> bool:
+    inside = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def box_fits_in_poly(cx: float, cy: float, ux: float, uy: float, hx: float, hy: float,
+                     poly: list[tuple[float, float]], pad: float = 0.7) -> bool:
+    vx, vy = -uy, ux
+    ax, ay = hx + pad, hy + pad
+    for sx in (-1.0, 0.0, 1.0):
+        for sy in (-1.0, 0.0, 1.0):
+            px = cx + ux * (sx * ax) + vx * (sy * ay)
+            py = cy + uy * (sx * ax) + vy * (sy * ay)
+            if not point_in_poly(px, py, poly):
+                return False
+    return True
+
+
+def find_safe_roof_slot(
+    pts_ccw: list[tuple[float, float]],
+    cx: float, cy: float, ux: float, uy: float, hu: float, hv: float,
+    hx: float, hy: float, pad: float = 0.75,
+) -> tuple[float, float] | None:
+    """Return a (x, y) position where an oriented box strictly fits inside the roof polygon."""
+    if box_fits_in_poly(cx, cy, ux, uy, hx, hy, pts_ccw, pad=pad):
+        return (cx, cy)
+    vx, vy = -uy, ux
+    for su in (-0.45, 0.45, -0.25, 0.25, 0.0, -0.65, 0.65):
+        for sv in (-0.45, 0.45, -0.25, 0.25, 0.0):
+            px = cx + ux * (su * hu) + vx * (sv * hv)
+            py = cy + uy * (su * hu) + vy * (sv * hv)
+            if box_fits_in_poly(px, py, ux, uy, hx, hy, pts_ccw, pad=pad):
+                return (px, py)
+    return None
+
+
 def best_edge_facing(pts_ccw: list[tuple[float, float]], target_xy: tuple[float, float], min_len: float = 8.0):
     """Find the exterior edge best facing target_xy with length >= min_len."""
     tx, ty = target_xy
@@ -558,6 +601,64 @@ class MeshBucket:
         bpy.data.objects.remove(obj, do_unlink=True)
         bpy.data.meshes.remove(mesh_data)
 
+    def add_cylinder(self, cx: float, cy: float, z0: float, z1: float, radius: float, segs: int = 8) -> None:
+        if z1 <= z0 or radius <= 0.0:
+            return
+        bot = []
+        top = []
+        for i in range(segs):
+            ang = (2.0 * math.pi * i) / segs
+            x = cx + math.cos(ang) * radius
+            y = cy + math.sin(ang) * radius
+            bot.append(self.bm.verts.new((x, y, z0)))
+            top.append(self.bm.verts.new((x, y, z1)))
+        for i in range(segs):
+            j = (i + 1) % segs
+            self.bm.faces.new((bot[i], bot[j], top[j], top[i]))
+            self.face_count += 1
+        f = self.bm.faces.new(top)
+        f.normal_update()
+        if f.normal.z < 0.0:
+            f.normal_flip()
+        self.face_count += 1
+
+    def add_shrub_mound(self, cx: float, cy: float, z_base: float, rx: float, ry: float, rz: float) -> None:
+        """Low-poly organic faceted dome mound (zero downward cap, super lightweight)."""
+        segs = 6
+        ring_mid = []
+        ring_bot = []
+        for i in range(segs):
+            ang = (2.0 * math.pi * i) / segs
+            ca, sa = math.cos(ang), math.sin(ang)
+            ring_bot.append(self.bm.verts.new((cx + ca * rx, cy + sa * ry, z_base)))
+            ring_mid.append(self.bm.verts.new((cx + ca * rx * 0.72, cy + sa * ry * 0.72, z_base + rz * 0.68)))
+        apex = self.bm.verts.new((cx, cy, z_base + rz))
+        for i in range(segs):
+            j = (i + 1) % segs
+            f1 = self.bm.faces.new((ring_bot[i], ring_bot[j], ring_mid[j], ring_mid[i]))
+            f1.normal_update()
+            if f1.normal.z < -0.1:
+                f1.normal_flip()
+            f2 = self.bm.faces.new((ring_mid[i], ring_mid[j], apex))
+            f2.normal_update()
+            if f2.normal.z < 0.0:
+                f2.normal_flip()
+            self.face_count += 2
+
+    def add_tilted_panel(self, cx: float, cy: float, z_low: float, z_high: float,
+                         hx: float, hy: float, ux: float, uy: float) -> None:
+        """Add a tilted rectangular solar panel facing upward."""
+        vx, vy = -uy, ux
+        v0 = self.bm.verts.new((cx - ux * hx - vx * hy, cy - uy * hx - vy * hy, z_low))
+        v1 = self.bm.verts.new((cx + ux * hx - vx * hy, cy + uy * hx - vy * hy, z_low))
+        v2 = self.bm.verts.new((cx + ux * hx + vx * hy, cy + uy * hx + vy * hy, z_high))
+        v3 = self.bm.verts.new((cx - ux * hx + vx * hy, cy - uy * hx + vy * hy, z_high))
+        f = self.bm.faces.new((v0, v1, v2, v3))
+        f.normal_update()
+        if f.normal.z < 0.0:
+            f.normal_flip()
+        self.face_count += 1
+
     def finalize(self, collection) -> bpy.types.Object | None:
         if len(self.bm.faces) == 0:
             self.bm.free()
@@ -875,6 +976,188 @@ def add_faculty_sign_if_configured(
     buckets[f"sign_txt_{text_key}"].add_mesh_object(txt_obj)
 
 
+def add_rooftop_detail_pack(
+    pts_ccw: list[tuple[float, float]],
+    h: float,
+    levels: int,
+    area: float,
+    osm_id: int,
+    trim_b: MeshBucket,
+    buckets: dict[str, MeshBucket],
+) -> None:
+    """Populate flat UB faculty roofs (>180 m²) with safe-bounded MEP penthouses, HVAC chillers,
+    elevated water tanks, and solar panel racks."""
+    if area < 180.0:
+        return
+    (cx, cy), (ux, uy), (vx, vy), hu, hv = oriented_bbox(pts_ccw)
+    hvac_b = buckets["fac_hvac"]
+    wall_b = buckets["fac_wall_warm_grey"]
+    dark_b = buckets["fac_trim_charcoal"]
+    tank_b = buckets["fac_tank_blue"]
+    solar_b = buckets["fac_solar_panel"]
+    conc_b = buckets["fac_cornice_concrete"]
+
+    # 1. Louvered mechanical penthouse / elevator overrun core
+    ph_hx = max(1.8, min(hu * 0.28, 6.2))
+    ph_hy = max(1.5, min(hv * 0.26, 4.4))
+    ph_h = 2.8 if levels >= 7 else (2.2 if levels >= 5 else 1.8)
+    ph_pos = find_safe_roof_slot(pts_ccw, cx, cy, ux, uy, hu, hv, ph_hx, ph_hy, pad=0.85)
+    if ph_pos is not None:
+        px, py = ph_pos
+        wall_b.add_box(px, py, h, h + ph_h, ph_hx, ph_hy, ux, uy)
+        # Recessed louver grille bands around penthouse
+        for lz_t in (0.35, 0.62):
+            lz = h + ph_h * lz_t
+            dark_b.add_box(px, py, lz, lz + 0.22, ph_hx + 0.08, ph_hy + 0.08, ux, uy)
+        # Crisp overhanging penthouse roof cap
+        trim_b.add_box(px, py, h + ph_h, h + ph_h + 0.26, ph_hx + 0.24, ph_hy + 0.24, ux, uy)
+
+    # 2. HVAC chiller unit cluster (2–4 boxy chillers + dark fan rings on concrete pad)
+    n_hvac = 4 if area > 900 else (3 if area > 420 else 2)
+    hvac_hx = n_hvac * 0.95
+    hvac_hy = 0.85
+    cand_x = cx - ux * min(hu * 0.45, ph_hx + 3.2)
+    cand_y = cy - uy * min(hu * 0.45, ph_hx + 3.2)
+    hvac_pos = find_safe_roof_slot(pts_ccw, cand_x, cand_y, ux, uy, hu, hv, hvac_hx, hvac_hy, pad=0.8)
+    if hvac_pos is not None and (ph_pos is None or math.hypot(hvac_pos[0] - ph_pos[0], hvac_pos[1] - ph_pos[1]) > ph_hx + hvac_hx * 0.5):
+        hx0, hy0 = hvac_pos
+        conc_b.add_box(hx0, hy0, h, h + 0.16, hvac_hx + 0.25, hvac_hy + 0.22, ux, uy)
+        step = (hvac_hx * 1.7) / max(1, n_hvac)
+        for k in range(n_hvac):
+            off = -step * (n_hvac - 1) * 0.5 + k * step
+            ux0 = hx0 + ux * off
+            uy0 = hy0 + uy * off
+            hvac_b.add_box(ux0, uy0, h + 0.16, h + 1.25, 0.62, 0.58, ux, uy)
+            dark_b.add_cylinder(ux0, uy0, h + 1.25, h + 1.36, 0.36, segs=8)
+
+    # 3. Elevated blue rooftop water tank pair on steel legs (authentic Indonesian campus skyline)
+    tank_pos_x = cx + ux * min(hu * 0.48, ph_hx + 3.0)
+    tank_pos_y = cy + uy * min(hu * 0.48, ph_hx + 3.0)
+    tank_pos = find_safe_roof_slot(pts_ccw, tank_pos_x, tank_pos_y, ux, uy, hu, hv, 1.5, 0.9, pad=0.8)
+    if tank_pos is not None and (ph_pos is None or math.hypot(tank_pos[0] - ph_pos[0], tank_pos[1] - ph_pos[1]) > ph_hx + 1.2):
+        tx0, ty0 = tank_pos
+        dark_b.add_box(tx0, ty0, h, h + 0.85, 1.25, 0.68, ux, uy)
+        for s in (-0.65, 0.65):
+            tcx = tx0 + ux * s
+            tcy = ty0 + uy * s
+            tank_b.add_cylinder(tcx, tcy, h + 0.85, h + 2.25, 0.52, segs=8)
+            tank_b.add_cylinder(tcx, tcy, h + 2.25, h + 2.40, 0.34, segs=8)
+
+    # 4. Solar panel rack rows on select large flat roofs
+    if area > 420.0 and (id_hash(osm_id, 71) % 2 == 0) and hu > 8.5 and hv > 5.5:
+        row_len = min(hu * 0.36, 6.2)
+        for rv in (-0.52, 0.52):
+            sx = cx + vx * (hv * rv)
+            sy = cy + vy * (hv * rv)
+            if not box_fits_in_poly(sx, sy, ux, uy, row_len * 0.5, 1.05, pts_ccw, pad=1.0):
+                continue
+            if ph_pos is not None and math.hypot(sx - ph_pos[0], sy - ph_pos[1]) < max(ph_hx, ph_hy) + 1.8:
+                continue
+            # Support rails
+            hvac_b.add_box(sx - ux * (row_len * 0.38), sy - uy * (row_len * 0.38), h, h + 0.45, 0.08, 0.85, ux, uy)
+            hvac_b.add_box(sx + ux * (row_len * 0.38), sy + uy * (row_len * 0.38), h, h + 0.45, 0.08, 0.85, ux, uy)
+            # Tilted photovoltaic panel array
+            solar_b.add_tilted_panel(sx, sy, h + 0.38, h + 0.92, row_len * 0.5, 0.95, ux, uy)
+
+
+def add_entrance_porte_cochere(
+    pts_ccw: list[tuple[float, float]],
+    osm_id: int,
+    levels: int,
+    area: float,
+    trim_b: MeshBucket,
+    buckets: dict[str, MeshBucket],
+) -> tuple[int, float, float] | None:
+    """Add a projecting dark canopy entrance porte-cochere + columns + steps on the main street edge."""
+    if levels < 2 or area < 220.0:
+        return None
+    # Face toward campus core / Bundaran or Rektorat plaza
+    target = (71.0, -12.0) if (id_hash(osm_id, 83) % 2 == 0) else (0.0, 0.0)
+    edge = best_edge_facing(pts_ccw, target, min_len=9.5)
+    if edge is None:
+        return None
+    mx, my, nx, ny, ux, uy, elen = edge
+    can_w = min(elen * 0.42, 9.2)
+    can_d = 3.2
+    can_z0, can_z1 = 3.65, 4.10
+    cx = mx + nx * (can_d * 0.5)
+    cy = my + ny * (can_d * 0.5)
+
+    # Canopy deck & crisp gold edge fascia
+    trim_b.add_box(cx, cy, can_z0, can_z1, can_w * 0.5, can_d * 0.5, ux, uy, cap_bottom=True)
+    buckets["fac_trim_gold"].add_box(
+        mx + nx * (can_d + 0.04), my + ny * (can_d + 0.04),
+        can_z0 + 0.08, can_z0 + 0.22, can_w * 0.5 + 0.05, 0.06, ux, uy, cap_bottom=True,
+    )
+    # Entrance steps on ground
+    buckets["fac_cornice_concrete"].add_box(
+        mx + nx * 1.15, my + ny * 1.15, -0.15, 0.24, can_w * 0.46, 1.15, ux, uy,
+    )
+    buckets["fac_cornice_concrete"].add_box(
+        mx + nx * 0.65, my + ny * 0.65, 0.24, 0.44, can_w * 0.44, 0.65, ux, uy,
+    )
+    # Dark steel support columns (2 outer + optional inner pair for wide canopies)
+    col_b = buckets["fac_trim_charcoal"]
+    col_offsets = (-can_w * 0.42, 0.0, can_w * 0.42) if can_w >= 7.2 else (-can_w * 0.40, can_w * 0.40)
+    col_d = can_d - 0.42
+    for off in col_offsets:
+        px = mx + ux * off + nx * col_d
+        py = my + uy * off + ny * col_d
+        col_b.add_cylinder(px, py, -0.15, can_z0, 0.16, segs=6)
+    return (int(round(mx)), mx, my)
+
+
+def add_foundation_planters(
+    pts_ccw: list[tuple[float, float]],
+    osm_id: int,
+    entrance_mid: tuple[int, float, float] | None,
+    buckets: dict[str, MeshBucket],
+) -> None:
+    """Add low terracotta/concrete foundation planter ledges with lush shrubs & flower clusters."""
+    planter_b = buckets["fac_planter_terracotta"] if (id_hash(osm_id, 97) % 2 == 0) else buckets["fac_cornice_concrete"]
+    shrub_g = buckets["fac_shrub_green"]
+    shrub_y = buckets["fac_shrub_yellow"]
+    flw_c = buckets["fac_flower_crimson"]
+    flw_m = buckets["fac_flower_magenta"]
+    accent_pool = (shrub_y, flw_c, flw_m)
+
+    n = len(pts_ccw)
+    placed_edges = 0
+    for i in range(n):
+        if placed_edges >= 3:
+            break
+        p0 = pts_ccw[i]
+        p1 = pts_ccw[(i + 1) % n]
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        elen = math.hypot(dx, dy)
+        if elen < 9.0:
+            continue
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        # Avoid blocking the entrance porte-cochere
+        if entrance_mid is not None and math.hypot(mx - entrance_mid[1], my - entrance_mid[2]) < 6.5:
+            continue
+        ux, uy = dx / elen, dy / elen
+        nx, ny = uy, -ux
+        pw = min(elen - 2.6, 10.5)
+        pd = 0.92
+        pcx = mx + nx * (pd * 0.5 + 0.16)
+        pcy = my + ny * (pd * 0.5 + 0.16)
+        planter_b.add_box(pcx, pcy, -0.15, 0.52, pw * 0.5, pd * 0.5, ux, uy)
+
+        n_mounds = max(2, int(pw // 1.7))
+        step = (pw - 0.8) / max(1, n_mounds)
+        for k in range(n_mounds):
+            s = -0.5 * (pw - 0.8) + (k + 0.5) * step
+            sx = pcx + ux * s
+            sy = pcy + uy * s
+            h_var = 0.42 + ((id_hash(osm_id + i * 13 + k, 101)) % 5) * 0.06
+            shrub_g.add_shrub_mound(sx, sy, 0.48, 0.62, 0.42, h_var)
+            if (k + i) % 2 == 0:
+                ab = accent_pool[(id_hash(osm_id + k, 107)) % 3]
+                ab.add_shrub_mound(sx + nx * 0.10, sy + ny * 0.10, 0.66, 0.30, 0.24, 0.26)
+        placed_edges += 1
+
+
 def build_ub_faculty_building(
     pts_ccw: list[tuple[float, float]],
     tags: dict,
@@ -961,9 +1244,9 @@ def build_ub_faculty_building(
                 lz = zf0 + floor_h * 0.56
                 cornice_b.add_ring_band(pts_ccw, lz, lz + 0.12, outset=0.22)
 
-        # Vertical architectural fins (FISIP orange, FEB terracotta, FIA off-white, FK/FKG white, etc.)
-        if style["fins"] and levels >= 4 and area >= 280.0:
-            spacing = 4.2 if faculty_key in ("FISIP", "FEB", "FIA") else 5.2
+        # Vertical architectural fins on ALL 3+ story UB faculties (strong facade relief!)
+        if levels >= 3 and area >= 180.0:
+            spacing = 4.2 if faculty_key in ("FISIP", "FEB", "FIA") else 4.9
             fin_d = 0.32 if faculty_key in ("FISIP", "FEB") else 0.24
             fin_b.add_vertical_fins(pts_ccw, 0.55, h - 0.55, spacing=spacing, fin_w=0.24, fin_d=fin_d)
 
@@ -1003,13 +1286,8 @@ def build_ub_faculty_building(
         parapet_b.add_parapet_wall(pts_ccw, h, h + parapet_h, thickness=0.60)
         if levels >= 6:
             gold_b.add_ring_band(pts_ccw, h + 0.18, h + 0.32, outset=0.22, bottom_cap=False)
-        if levels >= 5 and area >= 360.0:
-            (cx, cy), (ux, uy), (_, _), hu, hv = oriented_bbox(pts_ccw)
-            ph_hx = max(2.2, min(hu * 0.34, 8.0))
-            ph_hy = max(1.8, min(hv * 0.32, 5.5))
-            ph_h = 2.8 if levels >= 7 else 2.0
-            buckets["fac_wall_warm_grey"].add_box(cx, cy, h, h + ph_h, ph_hx, ph_hy, ux, uy)
-            trim_b.add_box(cx, cy, h + ph_h, h + ph_h + 0.28, ph_hx + 0.20, ph_hy + 0.20, ux, uy)
+        # Pass 2: Rich safe-bounded rooftop detail pack (penthouses, HVAC chillers, water tanks, solar rows)
+        add_rooftop_detail_pack(pts_ccw, h, levels, area, osm_id, trim_b, buckets)
     else:
         roof_b = buckets[f"fac_roof_{roof_mat_key}"]
         trim_b.add_ring_band(pts_ccw, h - 0.38, h + 0.06, outset=0.20)
@@ -1025,6 +1303,12 @@ def build_ub_faculty_building(
 
     # Crisp 3D signage on primary faculty building
     add_faculty_sign_if_configured(osm_id, pts_ccw, h, parapet_h, buckets)
+
+    # Pass 2: Ground-level entrance porte-cochere & foundation planter ledges with shrubs/flowers
+    if not is_small and not is_mosque:
+        ent_mid = add_entrance_porte_cochere(pts_ccw, osm_id, levels, area, trim_b, buckets)
+        if area >= 160.0:
+            add_foundation_planters(pts_ccw, osm_id, ent_mid, buckets)
 
 
 def build_context_building(
@@ -1135,6 +1419,15 @@ def main() -> None:
         "fac_roof_slate":          MeshBucket("UB_Faculties_Roofs_Slate", palette["ub_roof_slate"]),
         "fac_roof_metal_green":    MeshBucket("UB_Faculties_Roofs_MetalGreen", palette["ub_roof_metal_green"]),
         "fac_roof_concrete":       MeshBucket("UB_Faculties_Roofs_Concrete", palette["ub_concrete"]),
+        # Rooftop & ground ornaments (Pass 2)
+        "fac_hvac":                MeshBucket("UB_Faculties_Rooftop_HVAC", palette["hvac_metal"]),
+        "fac_tank_blue":           MeshBucket("UB_Faculties_Rooftop_WaterTanks", palette["ub_blue_accent"]),
+        "fac_solar_panel":         MeshBucket("UB_Faculties_Rooftop_SolarPanels", palette["ub_navy"]),
+        "fac_planter_terracotta":  MeshBucket("UB_Faculties_Planters_Terracotta", palette["feb_terracotta"]),
+        "fac_shrub_green":         MeshBucket("UB_Faculties_Shrubs_Green", palette["shrub_green_rich"]),
+        "fac_shrub_yellow":        MeshBucket("UB_Faculties_Shrubs_Yellow", palette["shrub_yellow_gold"]),
+        "fac_flower_crimson":      MeshBucket("UB_Faculties_Flowers_Crimson", palette["flower_crimson"]),
+        "fac_flower_magenta":      MeshBucket("UB_Faculties_Flowers_Magenta", palette["flower_magenta"]),
         # 3D Faculty Signage (merged into 4 tiny draw calls!)
         "sign_bg_charcoal":        MeshBucket("UB_Signs_Backing_Charcoal", palette["feb_charcoal"]),
         "sign_bg_navy":            MeshBucket("UB_Signs_Backing_Navy", palette["ub_navy"]),
