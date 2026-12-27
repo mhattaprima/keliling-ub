@@ -289,7 +289,7 @@ input:focus-visible {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
-  max-width: 420px;
+  max-width: 560px;
 }
 
 .hud-action-btn {
@@ -767,13 +767,48 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  .hud-top-left {
+    max-width: calc(100vw - 208px);
+  }
+  .brand-strip {
+    padding: 6px 9px;
+    gap: 7px;
+  }
+  .brand-logo {
+    width: 24px;
+    height: 24px;
+  }
+  .area-name {
+    font-size: 0.84rem;
+  }
+  .area-meta {
+    font-size: 0.7rem;
+  }
+  .progress-strip {
+    padding: 4px 9px;
+    font-size: 0.72rem;
+    gap: 8px;
+  }
   .hud-actions {
-    max-width: 190px;
+    max-width: 178px;
+    gap: 4px;
   }
   .hud-action-btn {
-    min-height: 34px;
-    padding: 0 8px;
-    font-size: 0.72rem;
+    min-height: 32px;
+    padding: 0 7px;
+    font-size: 0.68rem;
+  }
+  .mobile-joystick {
+    bottom: calc(126px + env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+  }
+  .joystick-pad {
+    width: 84px;
+    height: 84px;
+  }
+  .joystick-knob {
+    width: 34px;
+    height: 34px;
   }
   .hud-bottom-dock {
     width: calc(100vw - 16px);

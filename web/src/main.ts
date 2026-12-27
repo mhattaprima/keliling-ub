@@ -18,6 +18,21 @@ const MODE_HOTKEYS: Record<1 | 2 | 3 | 4, TransportMode> = {
   4: 'motor',
 };
 
+// Curated open-air framing viewpoints for iconic UB hero landmarks (avoid landing flush against walls)
+const HERO_VIEWPOINTS: Record<string, { x: number; z: number; targetX: number; targetZ: number; pitch?: number }> = {
+  'gapura-veteran': { x: -56.2, z: 396.0, targetX: -51.3, targetZ: 369.3, pitch: 0.14 },
+  rektorat: { x: 10.0, z: -16.0, targetX: -81.5, targetZ: -20.0, pitch: 0.04 },
+  'lapangan-rektorat': { x: 46.0, z: 2.0, targetX: -40.0, targetZ: -12.0, pitch: 0.08 },
+  'bundaran-ub': { x: 35.0, z: 36.0, targetX: 70.5, targetZ: 12.2, pitch: 0.06 },
+  feb: { x: 30.0, z: -24.0, targetX: 31.1, targetZ: -74.0, pitch: 0.08 },
+  filkom: { x: 32.0, z: 186.0, targetX: 80.8, targetZ: 165.9, pitch: 0.08 },
+  'masjid-raden-patah': { x: 146.0, z: -58.0, targetX: 189.3, targetZ: -91.4, pitch: 0.12 },
+  'samantha-krida': { x: 204.0, z: 60.0, targetX: 250.6, targetZ: 48.3, pitch: 0.14 },
+  'gor-pertamina': { x: 242.0, z: 128.0, targetX: 291.4, targetZ: 111.0, pitch: 0.14 },
+  'perpustakaan-pusat': { x: 36.0, z: 72.0, targetX: -9.5, targetZ: 81.2, pitch: 0.12 },
+  widyaloka: { x: 18.0, z: -72.0, targetX: -24.9, targetZ: -82.5, pitch: 0.12 },
+};
+
 function findNearestLandmark(x: number, z: number, landmarks: Landmark[]): { landmark: Landmark | null; dist: number } {
   let best: Landmark | null = null;
   let bestDist = Infinity;
@@ -86,11 +101,19 @@ async function bootstrap(): Promise<void> {
 
   const teleportTo = (lm: Landmark) => {
     if (!player || !collision || !cameraRig) return;
-    const safePos = collision.findSafeTeleportPosition(lm.localX, lm.localZ);
-    // Face directly toward the landmark
-    const faceYaw = Math.atan2(-(lm.localX - safePos.x), -(lm.localZ - safePos.z));
+    const preset = HERO_VIEWPOINTS[lm.id];
+    const targetX = preset ? preset.targetX : lm.localX;
+    const targetZ = preset ? preset.targetZ : lm.localZ;
+    let safePos: THREE.Vector3;
+    if (preset && !collision.isInsideBuilding(preset.x, preset.z, 1.4)) {
+      safePos = new THREE.Vector3(preset.x, 0.12, preset.z);
+    } else {
+      safePos = collision.findSafeTeleportPosition(lm.localX, lm.localZ);
+    }
+    const faceYaw = Math.atan2(-(targetX - safePos.x), -(targetZ - safePos.z));
     player.teleport(safePos, faceYaw);
     cameraRig.setMode('third-person', player.position, player.yaw);
+    cameraRig.snapToTarget(player.position, player.yaw, preset?.pitch ?? 0.16);
     hud.setCameraMode('third-person');
     sfx.playClick();
   };
@@ -147,7 +170,7 @@ async function bootstrap(): Promise<void> {
     scene.add(player.root);
 
     cameraRig = new CameraRig(camera, collision);
-    cameraRig.snapToTarget(player.position, player.yaw);
+    cameraRig.snapToTarget(player.position, player.yaw, 0.12);
     skyLighting.updateShadowTarget(player.position.x, player.position.z);
 
     hud.mountGameHud(landmarks, world.minimapRoads);

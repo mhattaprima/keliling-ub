@@ -173,9 +173,9 @@ export class PlayerController {
   private readonly vehicles: Record<'bicycle' | 'beam' | 'motor', VehicleRig>;
   private readonly collision: CollisionSystem;
 
-  // Spawn just outside Gapura Utama UB (Jl. Veteran), facing North (-Z in Three.js)
-  readonly position = new THREE.Vector3(-51.3, GROUND_Y, 392.0);
-  yaw = 0; // 0 faces -Z (North into Kampus UB)
+  // Spawn on open flat lane just south of Gapura Utama UB (Jl. Veteran), facing North (-Z)
+  readonly position = new THREE.Vector3(-56.2, GROUND_Y, 395.0);
+  yaw = -0.14; // gently angled toward Gapura centerline (-51.3, 369.3)
   speed = 0;
   private verticalVel = 0;
   private heightOffset = 0;

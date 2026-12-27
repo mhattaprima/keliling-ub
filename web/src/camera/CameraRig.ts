@@ -58,9 +58,9 @@ export class CameraRig {
     return next;
   }
 
-  snapToTarget(playerPos: THREE.Vector3, playerYaw: number): void {
+  snapToTarget(playerPos: THREE.Vector3, playerYaw: number, pitchOverride = 0.22): void {
     this.yaw = playerYaw;
-    this.pitch = 0.22;
+    this.pitch = pitchOverride;
     this.userOrbitTimer = 0;
     this.smoothPivot.set(playerPos.x, playerPos.y + 1.65, playerPos.z);
     const d = Math.max(3.5, Math.min(15, this.distance + this.zoomOffset));
