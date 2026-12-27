@@ -735,6 +735,123 @@ def add_guardhouse(lb: LandmarkBuilder, xform: Matrix, center_local: tuple[float
     lb.add_hipped_frustum((width + 2.1, depth + 2.1), (width * 0.52, depth * 0.42), height - 0.15, height + 0.85, "rektorat_roof_brown", "rektorat_spandrel", xform=m)
 
 
+def add_planter_bed(
+    lb: LandmarkBuilder,
+    xform: Matrix,
+    center_local: tuple[float, float],
+    length: float,
+    width: float,
+    z_base: float = 0.0,
+    curb_mat: str = "ub_terracotta",
+    include_flowers: bool = True,
+):
+    """Low terracotta/stone planter box brimming with layered rich green, gold & flowering shrubs."""
+    cx, cy = center_local
+    m = xform @ Matrix.Translation((cx, cy, z_base))
+    lb.add_box((0.0, 0.0, 0.28), (length, width, 0.56), curb_mat, xform=m)
+    lb.add_box((0.0, 0.0, 0.58), (length + 0.12, width + 0.12, 0.08), "filkom_cream", xform=m)
+    lb.add_box((0.0, 0.0, 0.52), (max(0.4, length - 0.26), max(0.3, width - 0.26), 0.12), "ub_soil", xform=m)
+    count = max(2, int(round(length / 0.88)))
+    for i in range(count):
+        t = (i / float(max(1, count - 1))) - 0.5 if count > 1 else 0.0
+        px = t * max(0.0, length - 0.95)
+        py = (0.12 if i % 2 == 0 else -0.12) * min(1.0, width * 0.45)
+        r = 0.44 + (i % 3) * 0.07
+        mat = "shrub_green_rich" if i % 3 != 1 else "shrub_yellow_gold"
+        lb.add_uv_dome((px, py, 0.56), r, r * 0.84, 8, 5, mat, xform=m)
+        if include_flowers and i % 2 == 0:
+            fl_mat = "flower_crimson" if (i // 2) % 2 == 0 else "flower_magenta"
+            lb.add_uv_dome((px + 0.14, py - 0.10, 0.56 + r * 0.58), 0.19, 0.16, 6, 4, fl_mat, xform=m)
+
+
+def add_terracotta_urn(lb: LandmarkBuilder, xform: Matrix, base_local: tuple[float, float, float], scale: float = 1.0):
+    """Sculpted Majapahit stone/terracotta urn topped with ornamental shrub or stone finial."""
+    bx, by, bz = base_local
+    m = xform @ Matrix.Translation((bx, by, bz))
+    lb.add_box((0.0, 0.0, 0.12 * scale), (0.68 * scale, 0.68 * scale, 0.24 * scale), "filkom_cream", xform=m)
+    lb.add_cylinder((0.0, 0.0, 0.24 * scale), 0.20 * scale, 0.34 * scale, 0.42 * scale, 10, "ub_terracotta", xform=m, smooth=True)
+    lb.add_cylinder((0.0, 0.0, 0.66 * scale), 0.38 * scale, 0.28 * scale, 0.22 * scale, 10, "ub_terracotta_dark", xform=m, smooth=True)
+    lb.add_uv_dome((0.0, 0.0, 0.84 * scale), 0.36 * scale, 0.34 * scale, 8, 5, "shrub_green_rich", xform=m)
+    lb.add_uv_dome((0.0, 0.0, 1.04 * scale), 0.16 * scale, 0.14 * scale, 6, 4, "flower_crimson", xform=m)
+
+
+def add_surya_majapahit(lb: LandmarkBuilder, xform: Matrix, center_local: tuple[float, float, float], normal_y_sign: float, radius: float = 0.88):
+    """Carved golden radial 8-ray Surya Majapahit medallion recessed on a dark slate/navy plaque."""
+    cx, cy, cz = center_local
+    m = xform @ Matrix.Translation((cx, cy, cz)) @ Matrix.Rotation(math.pi * 0.5, 4, "X")
+    # Dark recessed stone frame
+    lb.add_box((0.0, 0.0, 0.0), (radius * 2.35, radius * 2.35, 0.12), "bundaran_slate", xform=m)
+    lb.add_box((0.0, 0.0, -normal_y_sign * 0.04), (radius * 2.02, radius * 2.02, 0.10), "ub_terracotta_dark", xform=m)
+    # 8 golden radial rays + central lotus disk
+    off_z = -normal_y_sign * 0.11
+    for k in range(8):
+        ang = (k / 8.0) * math.tau
+        rm = m @ Matrix.Translation((0.0, 0.0, off_z)) @ Matrix.Rotation(ang, 4, "Z")
+        lb.add_box((radius * 0.52, 0.0, 0.0), (radius * 0.68, 0.14 if k % 2 == 0 else 0.10, 0.08), "sign_gold_3d", xform=rm)
+    lb.add_cylinder((0.0, 0.0, off_z - 0.05), radius * 0.34, radius * 0.34, 0.10, 16, "sign_gold_3d", xform=m, smooth=True)
+
+
+def add_hvac_cluster(lb: LandmarkBuilder, xform: Matrix, center_local: tuple[float, float], z_roof: float, count: int = 3):
+    """Crisp rooftop MEP/HVAC chiller unit bank with dark fan grilles."""
+    cx, cy = center_local
+    m = xform @ Matrix.Translation((cx, cy, z_roof))
+    lb.add_box((0.0, 0.0, 0.14), (count * 2.1 + 0.6, 2.4, 0.28), "ub_concrete", xform=m)
+    for i in range(count):
+        ox = (i - (count - 1) * 0.5) * 2.05
+        lb.add_box((ox, 0.0, 0.92), (1.65, 1.85, 1.32), "hvac_metal", xform=m)
+        lb.add_cylinder((ox, 0.0, 1.56), 0.56, 0.56, 0.08, 12, "bundaran_granite_black", xform=m, smooth=False)
+        lb.add_box((ox, 0.94, 0.92), (1.28, 0.08, 0.92), "bundaran_slate", xform=m)
+
+
+def add_stair_bulkhead(lb: LandmarkBuilder, xform: Matrix, center_local: tuple[float, float], z_roof: float, size: tuple[float, float, float] = (4.8, 3.8, 2.7), mat: str = "rektorat_white"):
+    cx, cy = center_local
+    sx, sy, sz = size
+    m = xform @ Matrix.Translation((cx, cy, z_roof))
+    lb.add_box((0.0, 0.0, sz * 0.5), (sx, sy, sz), mat, xform=m)
+    lb.add_box((0.0, 0.0, sz + 0.12), (sx + 0.36, sy + 0.36, 0.24), "bundaran_slate", xform=m)
+    lb.add_box((sx * 0.5 + 0.03, 0.0, 1.05), (0.08, 1.05, 2.10), "bundaran_granite_black", xform=m)
+
+
+def add_curved_band(
+    lb: LandmarkBuilder,
+    center_xy: tuple[float, float],
+    radius: float,
+    z_bot: float,
+    z_top: float,
+    thickness: float,
+    center_angle_rad: float,
+    arc_span_rad: float,
+    mat: str,
+    segments: int = 24,
+):
+    """Add an opaque curved backing band segment along a circular arc (for curved 3D rim signs)."""
+    cx, cy = center_xy
+    r_in = radius - thickness * 0.5
+    r_out = radius + thickness * 0.5
+    mi = lb._mi(mat)
+    ob, ot, ib, it = [], [], [], []
+    half = arc_span_rad * 0.5
+    for i in range(segments + 1):
+        a = center_angle_rad - half + (i / float(segments)) * arc_span_rad
+        ct, st = math.cos(a), math.sin(a)
+        ob.append(lb.bm.verts.new((cx + ct * r_out, cy + st * r_out, z_bot)))
+        ot.append(lb.bm.verts.new((cx + ct * r_out, cy + st * r_out, z_top)))
+        ib.append(lb.bm.verts.new((cx + ct * r_in, cy + st * r_in, z_bot)))
+        it.append(lb.bm.verts.new((cx + ct * r_in, cy + st * r_in, z_top)))
+    for i in range(segments):
+        for face_vs in (
+            (ob[i], ob[i + 1], ot[i + 1], ot[i]),
+            (ib[i + 1], ib[i], it[i], it[i + 1]),
+            (ot[i], ot[i + 1], it[i + 1], it[i]),
+            (ib[i], ib[i + 1], ob[i + 1], ob[i]),
+        ):
+            f = lb.bm.faces.new(face_vs)
+            f.material_index = mi
+            f.smooth = True
+    lb.bm.faces.new((ib[0], ob[0], ot[0], it[0])).material_index = mi
+    lb.bm.faces.new((ob[-1], ib[-1], it[-1], ot[-1])).material_index = mi
+
+
 def add_barrier_arm(lb: LandmarkBuilder, xform: Matrix, base_local: tuple[float, float], side_sign: float, angle_open_deg: float = 80.0):
     bx, by = base_local
     m = xform @ Matrix.Translation((bx, by, 0.0))
@@ -769,11 +886,17 @@ def build_gapura_veteran(palette, col):
         for sx in (-1, 1):
             for sy in (-1, 1):
                 lb.add_box((sx * 1.72, sy * 1.94, 4.60), (0.58, 0.58, 5.40), "ub_terracotta_dark", xform=tm)
-        # Vertical cream relief stone pilasters on N/S faces
+        # Recessed gold Surya Majapahit carved medallions + stepped terracotta frieze bands on N/S faces
         for sy in (-1, 1):
-            lb.add_box((0.0, sy * 2.12, 4.60), (1.35, 0.16, 3.60), "ub_terracotta_dark", xform=tm)
-            lb.add_box((0.0, sy * 2.22, 4.60), (0.92, 0.10, 2.90), "filkom_cream", xform=tm)
-            lb.add_box((0.0, sy * 2.28, 4.60), (0.48, 0.08, 2.10), "ub_terracotta", xform=tm)
+            add_surya_majapahit(lb, tm, (0.0, sy * 2.12, 4.75), sy, radius=0.78)
+            lb.add_box((0.0, sy * 2.12, 2.75), (2.40, 0.14, 0.22), "ub_terracotta_dark", xform=tm)
+            lb.add_box((0.0, sy * 2.14, 2.98), (2.20, 0.12, 0.14), "filkom_cream", xform=tm)
+            lb.add_box((0.0, sy * 2.12, 6.45), (2.40, 0.14, 0.22), "ub_terracotta_dark", xform=tm)
+            lb.add_box((0.0, sy * 2.14, 6.68), (2.20, 0.12, 0.14), "filkom_cream", xform=tm)
+        # Uplight bollards flanking tower base
+        for bx in (-1.65, 1.65):
+            lb.add_cylinder((bx, -3.15, 0.0), 0.14, 0.12, 0.72, 8, "bundaran_granite_black", xform=tm, smooth=False)
+            lb.add_cylinder((bx, -3.15, 0.72), 0.13, 0.13, 0.18, 8, "lamp_warm_glow", xform=tm, smooth=True)
         # Stepped upper candi crown with dark slate cap mouldings
         tiers = [
             (7.20, 0.34, 4.45, 4.90, "bundaran_slate"),
@@ -817,14 +940,18 @@ def build_gapura_veteran(palette, col):
         extras.append(place_sign(f"Hero_Sign_Gapura_L_{suffix}", "UNIVERSITAS", xf, (-4.45 * sign_side, sy * 1.76, 7.98), nang, 0.78, palette["sign_gold_3d"], col, depth=0.12))
         extras.append(place_sign(f"Hero_Sign_Gapura_R_{suffix}", "BRAWIJAYA", xf, (+4.35 * sign_side, sy * 1.76, 7.98), nang, 0.78, palette["sign_gold_3d"], col, depth=0.12))
 
-    # Flanking Majapahit brick wing walls
+    # Flanking Majapahit brick wing walls + stone finial urns + colorful brick planter beds
     for side in (-1, 1):
         lb.add_box((side * 15.2, 0.0, 0.85), (5.2, 0.92, 1.70), "ub_terracotta", xform=xf)
         lb.add_box((side * 15.2, 0.0, 1.78), (5.5, 1.12, 0.18), "bundaran_slate", xform=xf)
         lb.add_box((side * 17.8, 0.0, 1.35), (1.15, 1.35, 2.70), "ub_terracotta_dark", xform=xf)
         lb.add_box((side * 17.8, 0.0, 2.82), (1.42, 1.62, 0.24), "filkom_cream", xform=xf)
+        add_terracotta_urn(lb, xf, (side * 17.8, 0.0, 2.94), scale=0.95)
+        add_planter_bed(lb, xf, (side * 15.2, -1.35), 4.4, 1.15, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
 
     add_guardhouse(lb, xf, (-14.8, 3.8), width=3.6, depth=3.2, height=3.3)
+    # Crisp guardhouse `POS SATPAM UB` 3D sign facing South toward incoming visitors
+    extras.append(place_sign("Hero_Sign_Gapura_Pos", "POS SATPAM UB", xf, (-14.8, 3.8 - 1.78, 2.72), -math.pi * 0.5, 0.30, palette["sign_gold_3d"], col, depth=0.06))
     add_barrier_arm(lb, xf, (-8.05, 1.3), -1.0, angle_open_deg=80.0)
     add_barrier_arm(lb, xf, (+8.05, -1.3), +1.0, angle_open_deg=80.0)
     return [lb.finalize()] + extras
@@ -892,133 +1019,174 @@ def build_pos_bundaran(way: dict, nodes, palette, col):
 # ---------------------------------------------------------------------------
 
 def build_rektorat_tower(rel: dict, ways, nodes, palette, col):
+    """Exact real-life tall proportions of Gedung Rektorat UB (gedung rektorat.jpg, total height 54.60 m)."""
     lb = LandmarkBuilder("Hero_Rektorat", palette, col)
     extras = []
     pts = relation_outer_polygons(rel, ways, nodes)[0]
-    cx, cy = polygon_centroid(pts)
     front_mid, front_ang = best_facing_edge(pts, (1.0, -0.18), min_len=20.0)
     # Local frame: +X faces EAST (Lapangan Rektorat), Y runs N-S along East facade!
-    tower_cx = front_mid[0] - math.cos(front_ang) * 11.2
-    tower_cy = front_mid[1] - math.sin(front_ang) * 11.2
+    tw_d = 19.5  # local X (East-West)
+    tw_w = 20.0  # local Y (North-South)
+    # Seat tower East face flush along front edge of OSM footprint (no protruding front podium!)
+    tower_cx = front_mid[0] - math.cos(front_ang) * (tw_d * 0.5)
+    tower_cy = front_mid[1] - math.sin(front_ang) * (tw_d * 0.5)
     tf = frame_xform((tower_cx, tower_cy), front_ang, 0.0)
 
-    # Raised marble/granite ceremonial terrace across full OSM footprint
-    lb.add_prism(scale_polygon_about_centroid(pts, 1.07), -0.05, 0.85, "ub_warm_grey", "rektorat_white")
-    # Ground/rear low flanking 2-story wing covering the full OSM polygon behind the vertical tower
-    lb.add_prism(pts, 0.85, 8.2, "rektorat_white", "rektorat_roof_brown")
-    lb.add_offset_wall_ribbons(pts, 1.8, 4.1, 0.08, "rektorat_glass_cobalt")
-    lb.add_offset_wall_ribbons(pts, 5.0, 7.2, 0.08, "rektorat_glass_cobalt")
-    lb.add_offset_cornice_band(pts, 7.8, 8.7, 0.85, "rektorat_roof_brown")
+    # Low ground granite plinth strictly under footprint
+    lb.add_prism(pts, -0.05, 0.65, "ub_warm_grey", "rektorat_white")
+    # Flanking/rear service wings STRICTLY recessed behind the East tower face (x_local <= -2.5)
+    lb.add_box((-14.5, 0.0, 4.22), (10.5, 34.0, 7.15), "rektorat_white", xform=tf)
+    lb.add_box((-14.5, 17.08, 4.2), (10.1, 0.14, 2.2), "rektorat_glass_cobalt", xform=tf)
+    lb.add_box((-14.5, -17.08, 4.2), (10.1, 0.14, 2.2), "rektorat_glass_cobalt", xform=tf)
+    lb.add_box((-19.82, 0.0, 4.2), (0.14, 32.0, 2.2), "rektorat_glass_cobalt", xform=tf)
+    lb.add_hipped_frustum((11.8, 35.6), (7.6, 30.8), 7.75, 9.65, "rektorat_roof_brown", "rektorat_spandrel", xform=tf @ Matrix.Translation((-14.5, 0.0, 0.0)))
 
-    # Compact stately 6-story vertical Javanese-Modernist tower shaft (22.6m wide N-S x 20.6m deep E-W)
-    tw_d = 20.6  # local X (East-West)
-    tw_w = 22.8  # local Y (North-South)
-    z0 = 0.85
-    z_eave = 22.85  # ~22m crisp white tower height
+    # Tall portrait main white tower shaft: 20.0m W_NS x 19.5m D_EW, z = 0.65..28.00 m (W:H = 1:1.37!)
+    z0 = 0.65
+    z_eave = 28.00
     lb.add_box((0.0, 0.0, (z0 + z_eave) * 0.5), (tw_d, tw_w, z_eave - z0), "rektorat_white", xform=tf)
 
-    # Symmetrical 5-bay East facade (and mirrored architectural treatment on W/N/S!)
+    # Symmetrical 5-bay East & West facades with bold full-height vertical pilasters straight to ground
     for side_x, rot in ((tw_d * 0.5, 0.0), (tw_d * 0.5, math.pi)):
         ef = tf @ Matrix.Rotation(rot, 4, "Z") @ Matrix.Translation((side_x, 0.0, 0.0))
-        # Bold full-height projecting white vertical pilasters dividing 5 bays
-        pil_ys = [-11.0, -7.2, -3.9, 0.0, 3.9, 7.2, 11.0]
-        for py in pil_ys:
-            is_outer = abs(py) > 6.5
-            pw = 1.05 if is_outer else 0.72
-            pd = 0.85 if is_outer else 0.56
+        # Corner piers & bay pilasters dropping uninterrupted z=0.65..28.00
+        for py, pw, pd in (
+            (-9.45, 1.25, 0.96),
+            (-6.15, 0.80, 0.68),
+            (-2.15, 0.56, 0.48),
+            (2.15, 0.56, 0.48),
+            (6.15, 0.80, 0.68),
+            (9.45, 1.25, 0.96),
+        ):
             lb.add_box((pd * 0.5 - 0.08, py, (z0 + z_eave) * 0.5), (pd, pw, z_eave - z0), "rektorat_white", xform=ef)
 
-        # Central 3 bays: tall recessed dark cobalt-blue curtain wall + warm bronze/cream spandrels
-        # Make inner 3 bays cobalt glass from z=6.6..17.6, plus 3 wider transom windows at z=19.2..21.2!
-        for ya, yb in ((-5.75, -2.10), (-1.75, 1.75), (2.10, 5.75)):
+        # Central 3-bay recessed cobalt-blue curtain wall (z=5.20..22.80 m): 6 clear office tiers, 2 slim mullions/bay (9 strips!)
+        bay_spans = [(-5.75, -2.43), (-1.87, 1.87), (2.43, 5.75)]
+        tier_h = (22.80 - 5.20) / 6.0
+        for ya, yb in bay_spans:
             by = (ya + yb) * 0.5
             bw = yb - ya
-            # Continuous dark cobalt glass curtain wall
-            lb.add_box((0.12, by, 12.2), (0.16, bw, 11.4), "rektorat_glass_cobalt", xform=ef)
-            # Warm bronze/cream horizontal spandrels + slim vertical mullions
-            for fz in (7.8, 10.6, 13.4, 16.2):
-                lb.add_box((0.24, by, fz), (0.16, bw + 0.06, 0.42), "rektorat_spandrel", xform=ef)
-            for my in (ya + bw * 0.33, ya + bw * 0.67):
-                lb.add_box((0.25, my, 12.2), (0.14, 0.14, 11.5), "rektorat_white", xform=ef)
-            # Upper blue transom window right above gold sign!
-            lb.add_box((0.18, by, 20.4), (0.16, bw, 1.85), "rektorat_glass_cobalt", xform=ef)
-            lb.add_box((0.26, by, 20.4), (0.14, 0.16, 1.90), "rektorat_white", xform=ef)
+            lb.add_box((0.08, by, 14.00), (0.14, bw, 17.60), "rektorat_glass_cobalt", xform=ef)
+            # Warm bronze/cream horizontal spandrels separating 6 office tiers
+            for t_i in range(1, 6):
+                fz = 5.20 + t_i * tier_h
+                lb.add_box((0.20, by, fz), (0.18, bw + 0.08, 0.46), "rektorat_spandrel", xform=ef)
+            # 2 slim vertical mullions per bay -> 3 glass strips per bay = 9 across center!
+            for m_frac in (0.333, 0.667):
+                my = ya + bw * m_frac
+                lb.add_box((0.22, my, 14.00), (0.16, 0.14, 17.70), "rektorat_white", xform=ef)
 
-        # Solid clean white spandrel strip holding gold 3D text on East facade
-        lb.add_box((0.24, 0.0, 18.60), (0.30, 13.6, 1.42), "rektorat_white", xform=ef)
+            # Top 3-bay cobalt transom story (z=24.40..26.60 m)
+            lb.add_box((0.12, by, 25.50), (0.16, bw, 2.20), "rektorat_glass_cobalt", xform=ef)
+            for m_frac in (0.333, 0.667):
+                my = ya + bw * m_frac
+                lb.add_box((0.22, my, 25.50), (0.16, 0.14, 2.24), "rektorat_white", xform=ef)
 
-        # Outer 2 bays: crisp narrow vertical dark cobalt window strips
-        for py in (-9.10, 9.10):
-            lb.add_box((0.14, py, 14.2), (0.16, 1.45, 13.2), "rektorat_glass_cobalt", xform=ef)
-            for fz in (8.6, 11.4, 14.2, 17.0, 19.6):
-                lb.add_box((0.24, py, fz), (0.16, 1.55, 0.38), "rektorat_white", xform=ef)
+        # Crisp white signage fascia (z=22.80..24.40 m)
+        lb.add_box((0.26, 0.0, 23.60), (0.36, 13.0, 1.60), "rektorat_white", xform=ef)
 
-        # Clean horizontal cornice right below Tier 1 Javanese roof
-        lb.add_box((0.40, 0.0, z_eave - 0.35), (1.05, tw_w + 0.9, 0.72), "rektorat_white", xform=ef)
+        # Outer left/right bays: narrow recessed vertical slit windows w/ deep reveals
+        for oy in (-7.85, 7.85):
+            lb.add_box((0.06, oy, 15.80), (0.14, 1.32, 20.60), "rektorat_glass_cobalt", xform=ef)
+            lb.add_box((0.32, oy - 0.78, 15.80), (0.48, 0.24, 21.00), "rektorat_white", xform=ef)
+            lb.add_box((0.32, oy + 0.78, 15.80), (0.48, 0.24, 21.00), "rektorat_white", xform=ef)
+            for t_i in range(1, 7):
+                fz = 5.20 + t_i * tier_h
+                lb.add_box((0.20, oy, fz), (0.20, 1.48, 0.36), "rektorat_white", xform=ef)
 
-    # Side (North / South) matching pilasters + cobalt window strips
+        # Articulated white cornice brackets (z=26.60..28.00 m)
+        lb.add_box((0.36, 0.0, 27.30), (0.88, tw_w + 0.85, 1.40), "rektorat_white", xform=ef)
+        for by_br in (-8.5, -6.4, -4.2, -2.1, 0.0, 2.1, 4.2, 6.4, 8.5):
+            lb.add_box((0.68, by_br, 27.10), (0.48, 0.32, 0.92), "rektorat_white", xform=ef)
+
+    # Articulated North & South tower faces (full-height white pilasters + recessed cobalt windows)
     for side_y in (-tw_w * 0.5, tw_w * 0.5):
         sf = tf @ Matrix.Translation((0.0, side_y, 0.0)) @ Matrix.Rotation(math.pi * 0.5 if side_y > 0 else -math.pi * 0.5, 4, "Z")
-        for py in (-8.2, -4.1, 0.0, 4.1, 8.2):
-            lb.add_box((0.26, py, (z0 + z_eave) * 0.5), (0.62, 0.72, z_eave - z0), "rektorat_white", xform=sf)
-        for py in (-6.15, -2.05, 2.05, 6.15):
-            lb.add_box((0.14, py, 14.4), (0.16, 2.6, 12.6), "rektorat_glass_cobalt", xform=sf)
-            for fz in (9.0, 12.0, 15.0, 18.0):
-                lb.add_box((0.24, py, fz), (0.16, 2.7, 0.38), "rektorat_white", xform=sf)
+        for py in (-9.2, -5.8, -2.0, 2.0, 5.8, 9.2):
+            lb.add_box((0.28, py, (z0 + z_eave) * 0.5), (0.62, 0.72, z_eave - z0), "rektorat_white", xform=sf)
+        for py in (-7.5, -3.9, 0.0, 3.9, 7.5):
+            lb.add_box((0.08, py, 16.0), (0.14, 2.1, 18.4), "rektorat_glass_cobalt", xform=sf)
+            for fz in (8.2, 11.2, 14.2, 17.2, 20.2, 23.2):
+                lb.add_box((0.22, py, fz), (0.18, 2.25, 0.42), "rektorat_white", xform=sf)
+        lb.add_box((0.36, 0.0, 27.30), (0.88, tw_d + 0.85, 1.40), "rektorat_white", xform=sf)
 
-    # Gold 3D Signage `UNIVERSITAS BRAWIJAYA` facing +East (Lapangan Rektorat!)
-    extras.append(place_sign("Hero_Sign_Rektorat", "UNIVERSITAS BRAWIJAYA", tf, (tw_d * 0.5 + 0.52, 0.0, 18.60), 0.0, 0.86, palette["sign_gold_3d"], col, depth=0.14))
+    # Bronze-gold 3D `UNIVERSITAS BRAWIJAYA` centered on z=23.60m facing +East
+    extras.append(place_sign("Hero_Sign_Rektorat", "UNIVERSITAS BRAWIJAYA", tf, (tw_d * 0.5 + 0.58, 0.0, 23.60), 0.0, 1.05, palette["sign_gold_3d"], col, depth=0.14))
 
-    # Ground-level projecting 1-story pitched dark-brown hipped-roof entrance portico (+East)
+    # Projecting East entrance portico (6.8m D_EW x 12.6m W_NS, z=0.00..8.20m)
     pf = tf @ Matrix.Translation((tw_d * 0.5, 0.0, 0.0))
     for st in range(4):
         sh = 0.21
-        lb.add_box((6.6 - st * 0.45, 0.0, st * sh + sh * 0.5), (4.6 - st * 0.85, 13.8 - st * 0.5, sh), "rektorat_white", xform=pf)
-    # Dark entrance foyer glass
-    lb.add_box((0.35, 0.0, 3.1), (0.6, 9.6, 4.4), "glass_realistic_dark", xform=pf)
-    # 4 dark charcoal granite columns supporting portico
-    for sy in (-5.4, -1.9, 1.9, 5.4):
-        lb.add_cylinder((6.0, sy, 0.0), 0.38, 0.34, 5.1, 10, "bundaran_granite_black", xform=pf)
-    lb.add_box((3.2, 0.0, 5.25), (6.8, 12.8, 0.62), "rektorat_white", xform=pf)
-    lb.add_hipped_frustum((7.8, 14.2), (1.8, 8.2), 5.50, 8.35, "rektorat_roof_brown", "rektorat_spandrel", xform=pf, add_ridge_trim="rektorat_white")
+        lb.add_box((6.5 - st * 0.45, 0.0, st * sh + sh * 0.5), (4.4 - st * 0.82, 13.4 - st * 0.5, sh), "rektorat_white", xform=pf)
+    lb.add_box((0.35, 0.0, 2.95), (0.6, 9.4, 4.4), "glass_realistic_dark", xform=pf)
+    for sy in (-5.2, -1.8, 1.8, 5.2):
+        lb.add_cylinder((6.0, sy, 0.0), 0.40, 0.36, 5.05, 12, "bundaran_granite_black", xform=pf)
+        lb.add_box((6.0, sy, 0.25), (0.98, 0.98, 0.50), "bundaran_granite_black", xform=pf)
+    lb.add_box((3.4, 0.0, 5.22), (6.8, 12.6, 0.52), "rektorat_white", xform=pf)
+    lb.add_hipped_frustum((7.6, 13.8), (1.4, 7.6), 5.20, 8.20, "rektorat_roof_brown", "rektorat_spandrel", xform=pf, add_ridge_trim="bundaran_bronze_dark")
+    # Subtle Javanese ridge finials atop portico roof
+    for sy in (-3.6, 3.6):
+        lb.add_cylinder((3.4, sy, 8.15), 0.14, 0.03, 0.65, 8, "bundaran_bronze_dark", xform=pf)
+    # Flanking terracotta/stone planter urns w/ shrubs at entrance steps
+    for sy in (-6.8, 6.8):
+        add_terracotta_urn(lb, pf, (6.2, sy, 0.0), scale=1.18)
+        add_planter_bed(lb, pf, (2.8, sy * 1.18), 4.6, 1.35, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
 
-    # Signature 3-Tiered Javanese Limasan/Joglo Roof Stack (`rektorat_roof_brown`, ~12.8m!)
-    # Tier 1 wide overhanging hipped eave -> white louvered attic
-    lb.add_hipped_frustum((26.8, 28.8), (18.4, 20.4), 22.45, 25.85, "rektorat_roof_brown", "rektorat_spandrel", xform=tf)
-    lb.add_box((0.0, 0.0, 26.65), (17.6, 19.6, 1.95), "rektorat_white", xform=tf)
+    # TALL 3-tier Javanese Joglo roof + maroon truss + silver spire (z=27.60..54.60 m!)
+    # Tier 1: 26.6x27.6 -> 17.6x18.6 (z=27.60..31.40, 3.8m slope)
+    lb.add_hipped_frustum((26.6, 27.6), (17.6, 18.6), 27.60, 31.40, "rektorat_roof_brown", "rektorat_white", xform=tf)
+    # White louvered attic: 16.8x17.8 (z=31.40..33.60, 2.2m)
+    lb.add_box((0.0, 0.0, 32.50), (16.8, 17.8, 2.20), "rektorat_white", xform=tf)
     for k in (-6.0, -3.0, 0.0, 3.0, 6.0):
-        lb.add_box((8.88, k, 26.65), (0.14, 1.8, 1.05), "rektorat_spandrel", xform=tf)
-        lb.add_box((-8.88, k, 26.65), (0.14, 1.8, 1.05), "rektorat_spandrel", xform=tf)
+        lb.add_box((8.48, k, 32.50), (0.14, 1.85, 1.15), "rektorat_spandrel", xform=tf)
+        lb.add_box((-8.48, k, 32.50), (0.14, 1.85, 1.15), "rektorat_spandrel", xform=tf)
+        lb.add_box((k * 0.9, 8.98, 32.50), (1.85, 0.14, 1.15), "rektorat_spandrel", xform=tf)
+        lb.add_box((k * 0.9, -8.98, 32.50), (1.85, 0.14, 1.15), "rektorat_spandrel", xform=tf)
 
-    # Tier 2 hipped eave -> recessed clerestory with 10 small cobalt-blue horizontal windows!
-    lb.add_hipped_frustum((21.6, 23.6), (13.4, 15.2), 27.45, 30.05, "rektorat_roof_brown", "rektorat_spandrel", xform=tf)
-    lb.add_box((0.0, 0.0, 30.80), (12.8, 14.6, 1.65), "rektorat_white", xform=tf)
+    # Tier 2: 20.8x21.8 -> 12.6x13.6 (z=33.40..36.40, 3.0m)
+    lb.add_hipped_frustum((20.8, 21.8), (12.6, 13.6), 33.40, 36.40, "rektorat_roof_brown", "rektorat_white", xform=tf)
+    # Cobalt clerestory: 12.0x13.0 (z=36.40..38.40, 2.0m) w/ 10 crisp cobalt-blue horizontal windows per side!
+    lb.add_box((0.0, 0.0, 37.40), (12.0, 13.0, 2.00), "rektorat_white", xform=tf)
     for k in range(10):
-        wy = -5.85 + k * 1.30
-        lb.add_box((6.46, wy, 30.80), (0.14, 0.88, 0.86), "rektorat_glass_cobalt", xform=tf)
-        lb.add_box((-6.46, wy, 30.80), (0.14, 0.88, 0.86), "rektorat_glass_cobalt", xform=tf)
-    for k in range(8):
-        wx = -4.55 + k * 1.30
-        lb.add_box((wx, 7.36, 30.80), (0.88, 0.14, 0.86), "rektorat_glass_cobalt", xform=tf)
-        lb.add_box((wx, -7.36, 30.80), (0.88, 0.14, 0.86), "rektorat_glass_cobalt", xform=tf)
+        wy = -5.40 + k * 1.20
+        lb.add_box((6.06, wy, 37.40), (0.14, 0.84, 1.05), "rektorat_glass_cobalt", xform=tf)
+        lb.add_box((-6.06, wy, 37.40), (0.14, 0.84, 1.05), "rektorat_glass_cobalt", xform=tf)
+        wx = -4.95 + k * 1.10
+        lb.add_box((wx, 6.56, 37.40), (0.80, 0.14, 1.05), "rektorat_glass_cobalt", xform=tf)
+        lb.add_box((wx, -6.56, 37.40), (0.80, 0.14, 1.05), "rektorat_glass_cobalt", xform=tf)
 
-    # Tier 3 steep truncated-pyramid hipped roof w/ crisp white ridge trim!
-    lb.add_hipped_frustum((16.0, 17.8), (4.6, 5.4), 31.45, 35.85, "rektorat_roof_brown", "rektorat_spandrel", xform=tf, add_ridge_trim="rektorat_white")
+    # Tier 3 (steep ~50° pyramid): 15.2x16.2 -> 3.6x4.0 (z=38.20..44.40, 6.2m rise!) w/ slim dark ridge trim + corner kemuncak!
+    lb.add_hipped_frustum((15.2, 16.2), (3.6, 4.0), 38.20, 44.40, "rektorat_roof_brown", "rektorat_spandrel", xform=tf)
+    for sx_k in (-1, 1):
+        for sy_k in (-1, 1):
+            p0 = Vector((sx_k * 7.6, sy_k * 8.1, 38.22))
+            p1 = Vector((sx_k * 1.8, sy_k * 2.0, 44.42))
+            lb.add_oriented_strut(p0, p1, 0.10, "bundaran_granite_black", xform=tf, segments=4)
+            # Small subtle corner kemuncak tips
+            lb.add_cylinder((sx_k * 7.6, sy_k * 8.1, 38.20), 0.14, 0.04, 0.55, 6, "bundaran_bronze_dark", xform=tf)
+    for c0, c1 in (
+        ((-1.8, -2.0, 44.42), (1.8, -2.0, 44.42)),
+        ((1.8, -2.0, 44.42), (1.8, 2.0, 44.42)),
+        ((1.8, 2.0, 44.42), (-1.8, 2.0, 44.42)),
+        ((-1.8, 2.0, 44.42), (-1.8, -2.0, 44.42)),
+    ):
+        lb.add_oriented_strut(Vector(c0), Vector(c1), 0.10, "bundaran_granite_black", xform=tf, segments=4)
 
-    # Open 4-legged dark maroon pyramid lattice (~3.1m) + slender silver spire (~3.6m)
-    apex = Vector((0.0, 0.0, 38.95))
-    for sx in (-2.2, 2.2):
-        for sy in (-2.6, 2.6):
-            lb.add_oriented_strut(Vector((sx, sy, 35.80)), apex, 0.28, "rektorat_spire_maroon", xform=tf, segments=6)
-    # Cross collar ring halfway up the maroon lattice
-    for z_ring, rx, ry in ((36.95, 1.40, 1.65), (37.90, 0.78, 0.90)):
+    # Open 4-legged maroon lattice (3.6x4.0 -> apex, z=44.30..48.60, 4.3m tall) w/ 2 slim tie-collar rings!
+    apex = Vector((0.0, 0.0, 48.60))
+    for sx in (-1.8, 1.8):
+        for sy in (-2.0, 2.0):
+            lb.add_oriented_strut(Vector((sx, sy, 44.30)), apex, 0.24, "rektorat_spire_maroon", xform=tf, segments=6)
+    for z_ring, rx, ry in ((45.75, 1.19, 1.32), (47.20, 0.59, 0.65)):
         c = [Vector((-rx, -ry, z_ring)), Vector((rx, -ry, z_ring)), Vector((rx, ry, z_ring)), Vector((-rx, ry, z_ring))]
         for i in range(4):
-            lb.add_oriented_strut(c[i], c[(i + 1) % 4], 0.14, "rektorat_spire_maroon", xform=tf, segments=4)
-    lb.add_cylinder((0.0, 0.0, 38.90), 0.16, 0.04, 3.65, 10, "chrome_metal", xform=tf)
-    lb.add_cylinder((0.0, 0.0, 40.30), 0.24, 0.24, 0.18, 10, "sign_gold_3d", xform=tf)
+            lb.add_oriented_strut(c[i], c[(i + 1) % 4], 0.11, "rektorat_spire_maroon", xform=tf, segments=4)
 
-    # Return portico centerline world point so flagpole lines up right in front!
+    # Slender tapered silver needle spire (z=48.60..54.60, 6.0m, r=0.14->0.03) + gold orb collar!
+    lb.add_cylinder((0.0, 0.0, 48.55), 0.14, 0.03, 6.05, 10, "chrome_metal", xform=tf)
+    lb.add_uv_dome((0.0, 0.0, 50.25), 0.22, 0.22, 10, 6, "sign_gold_3d", xform=tf)
+    lb.add_uv_dome((0.0, 0.0, 50.25), 0.22, -0.22, 10, 6, "sign_gold_3d", xform=tf)
+
     portico_axis = (front_mid, front_ang)
     return [lb.finalize()] + extras, portico_axis
 
@@ -1058,46 +1226,57 @@ def build_rektorat_junction(way: dict, nodes, palette, col):
 
 
 def build_flagpole_ri(portico_axis, palette, col):
-    """Ceremonial flagpole centered right in front of Gedung Rektorat portico on Lapangan Rektorat."""
+    """Ceremonial RI flagpole 18m east of Rektorat tower face on portico centerline, flanked by 2 UB navy/gold flagpoles."""
     lb = LandmarkBuilder("Hero_Flagpole_RI", palette, col)
     (px, py), fang = portico_axis
-    # 38m straight east in front of Rektorat portico (sits cleanly on west lawn edge of Lapangan Rektorat!)
-    fx = px + math.cos(fang) * 38.0
-    fy = py + math.sin(fang) * 38.0
-    lb.add_cylinder((fx, fy, -0.02), 2.5, 2.4, 0.28, 20, "bundaran_granite_black", smooth=False)
-    lb.add_cylinder((fx, fy, 0.26), 1.8, 1.7, 0.40, 20, "rektorat_white", smooth=False)
-    lb.add_cylinder((fx, fy, 0.66), 0.85, 0.72, 0.50, 16, "ub_navy", smooth=False)
-    lb.add_cylinder((fx, fy, 1.16), 0.80, 0.80, 0.10, 16, "sign_gold_3d", smooth=False)
-    lb.add_cylinder((fx, fy, 1.26), 0.15, 0.06, 15.8, 12, "chrome_metal", smooth=True)
-    lb.add_cylinder((fx, fy, 17.06), 0.16, 0.16, 0.22, 12, "sign_gold_3d", smooth=True)
-    # Solid double-sided waving Sang Saka Merah Putih
-    segs_x = 10
-    flag_len, flag_h, half_t = 3.2, 2.1, 0.025
-    z_top = 16.82
-    z_mid, z_bot = z_top - flag_h * 0.5, z_top - flag_h
-    mi_r, mi_w = lb._mi("flag_red"), lb._mi("flag_white")
-    for za, zb, mi in ((z_mid, z_top, mi_r), (z_bot, z_mid, mi_w)):
-        f_top, f_bot, b_top, b_bot = [], [], [], []
-        for i in range(segs_x + 1):
-            t = i / float(segs_x)
-            wx = fx + 0.10 + t * flag_len
-            wy = fy + math.sin(t * math.pi * 2.1) * (0.24 * t)
-            droop = -0.18 * (t ** 1.4)
-            f_top.append(lb.bm.verts.new((wx, wy + half_t, zb + droop)))
-            f_bot.append(lb.bm.verts.new((wx, wy + half_t, za + droop)))
-            b_top.append(lb.bm.verts.new((wx, wy - half_t, zb + droop)))
-            b_bot.append(lb.bm.verts.new((wx, wy - half_t, za + droop)))
-        for i in range(segs_x):
-            f1 = lb.bm.faces.new((f_bot[i], f_bot[i + 1], f_top[i + 1], f_top[i]))
-            f2 = lb.bm.faces.new((b_bot[i + 1], b_bot[i], b_top[i], b_top[i + 1]))
-            f1.material_index = mi
-            f2.material_index = mi
-            f1.smooth = True
-            f2.smooth = True
-            lb.bm.faces.new((f_top[i], f_top[i + 1], b_top[i + 1], b_top[i])).material_index = mi
-            lb.bm.faces.new((b_bot[i], b_bot[i + 1], f_bot[i + 1], f_bot[i])).material_index = mi
-        lb.bm.faces.new((b_bot[0], f_bot[0], f_top[0], b_top[0])).material_index = mi
-        lb.bm.faces.new((f_bot[-1], b_bot[-1], b_top[-1], f_top[-1])).material_index = mi
+    axis_f = frame_xform((px, py), fang, 0.0)
+
+    def add_waving_flag(base_xy, z_top, flag_len, flag_h, mat_top, mat_bot):
+        bx, by = base_xy
+        segs_x = 10
+        half_t = 0.025
+        z_mid, z_bot = z_top - flag_h * 0.5, z_top - flag_h
+        mi_t, mi_b = lb._mi(mat_top), lb._mi(mat_bot)
+        for za, zb, mi in ((z_mid, z_top, mi_t), (z_bot, z_mid, mi_b)):
+            f_top, f_bot, b_top, b_bot = [], [], [], []
+            for i in range(segs_x + 1):
+                t = i / float(segs_x)
+                wx = bx + 0.08 + t * flag_len
+                wy = by + math.sin(t * math.pi * 2.1) * (0.22 * t)
+                droop = -0.16 * (t ** 1.4)
+                f_top.append(lb.bm.verts.new(axis_f @ Vector((wx, wy + half_t, zb + droop))))
+                f_bot.append(lb.bm.verts.new(axis_f @ Vector((wx, wy + half_t, za + droop))))
+                b_top.append(lb.bm.verts.new(axis_f @ Vector((wx, wy - half_t, zb + droop))))
+                b_bot.append(lb.bm.verts.new(axis_f @ Vector((wx, wy - half_t, za + droop))))
+            for i in range(segs_x):
+                f1 = lb.bm.faces.new((f_bot[i], f_bot[i + 1], f_top[i + 1], f_top[i]))
+                f2 = lb.bm.faces.new((b_bot[i + 1], b_bot[i], b_top[i], b_top[i + 1]))
+                f1.material_index = mi
+                f2.material_index = mi
+                f1.smooth = True
+                f2.smooth = True
+                lb.bm.faces.new((f_top[i], f_top[i + 1], b_top[i + 1], b_top[i])).material_index = mi
+                lb.bm.faces.new((b_bot[i], b_bot[i + 1], f_bot[i + 1], f_bot[i])).material_index = mi
+            lb.bm.faces.new((b_bot[0], f_bot[0], f_top[0], b_top[0])).material_index = mi
+            lb.bm.faces.new((f_bot[-1], b_bot[-1], b_top[-1], f_top[-1])).material_index = mi
+
+    # Main central RI flagpole (18m east of tower face!)
+    fx = 18.0
+    lb.add_cylinder((fx, 0.0, -0.02), 2.5, 2.4, 0.28, 20, "bundaran_granite_black", xform=axis_f, smooth=False)
+    lb.add_cylinder((fx, 0.0, 0.26), 1.8, 1.7, 0.40, 20, "rektorat_white", xform=axis_f, smooth=False)
+    lb.add_cylinder((fx, 0.0, 0.66), 0.85, 0.72, 0.50, 16, "ub_navy", xform=axis_f, smooth=False)
+    lb.add_cylinder((fx, 0.0, 1.16), 0.80, 0.80, 0.10, 16, "sign_gold_3d", xform=axis_f, smooth=False)
+    lb.add_cylinder((fx, 0.0, 1.26), 0.15, 0.06, 16.0, 12, "chrome_metal", xform=axis_f, smooth=True)
+    lb.add_cylinder((fx, 0.0, 17.26), 0.16, 0.16, 0.22, 12, "sign_gold_3d", xform=axis_f, smooth=True)
+    add_waving_flag((fx, 0.0), 17.00, 3.2, 2.1, "flag_red", "flag_white")
+
+    # 2 shorter flanking UB university flagpoles (±5m N/S) in navy/gold!
+    for sy in (-5.0, 5.0):
+        lb.add_cylinder((fx, sy, -0.02), 1.25, 1.18, 0.26, 16, "bundaran_granite_black", xform=axis_f, smooth=False)
+        lb.add_cylinder((fx, sy, 0.24), 0.68, 0.60, 0.42, 12, "ub_navy", xform=axis_f, smooth=False)
+        lb.add_cylinder((fx, sy, 0.66), 0.11, 0.05, 11.4, 10, "chrome_metal", xform=axis_f, smooth=True)
+        lb.add_cylinder((fx, sy, 12.06), 0.12, 0.12, 0.18, 10, "sign_gold_3d", xform=axis_f, smooth=True)
+        add_waving_flag((fx, sy), 11.82, 2.3, 1.45, "banner_ub_navy", "banner_ub_gold")
     return [lb.finalize()]
 
 
@@ -1116,19 +1295,22 @@ def build_tugu_bundaran_ub(way: dict, nodes, palette, col):
     lb.add_ring_wall((cx, cy), r_inner=12.05, r_outer=12.62, z_bot=z0 - 0.02, z_top=z0 + 0.90, segments=48, mat="bundaran_granite_black")
     lb.add_ring_wall((cx, cy), r_inner=11.98, r_outer=12.72, z_bot=z0 + 0.90, z_top=z0 + 1.02, segments=48, mat="rektorat_white", smooth=False)
 
-    # Inner raised circular granite plaza (r=12.05m) + low green planter ring + foliage mounds
+    # Inner raised circular granite plaza (r=12.05m) + lush multi-color layered shrub planter ring
     lb.add_cylinder((cx, cy, z0), 12.05, 12.05, 0.24, 48, "ub_paving", smooth=False)
-    lb.add_ring_wall((cx, cy), r_inner=9.15, r_outer=11.85, z_bot=z0 + 0.24, z_top=z0 + 0.44, segments=40, mat="ub_grass_light")
-    for k in range(20):
-        th = (k / 20.0) * math.tau
-        mx = cx + 10.65 * math.cos(th)
-        my = cy + 10.65 * math.sin(th)
-        r_m = 0.72 if k % 2 == 0 else 0.56
-        lb.add_uv_dome((mx, my, z0 + 0.40), r_m, r_m * 0.78, 10, 5, "foliage_dark" if k % 3 == 0 else "foliage_light")
+    lb.add_ring_wall((cx, cy), r_inner=8.95, r_outer=11.90, z_bot=z0 + 0.24, z_top=z0 + 0.44, segments=40, mat="ub_soil")
+    for k in range(36):
+        th = (k / 36.0) * math.tau
+        rad = 10.55 + (0.48 if k % 2 == 0 else -0.45)
+        mx = cx + rad * math.cos(th)
+        my = cy + rad * math.sin(th)
+        r_m = 0.62 if k % 3 == 0 else 0.48
+        mat_s = ("shrub_green_rich", "shrub_yellow_gold", "shrub_green_rich")[k % 3]
+        lb.add_uv_dome((mx, my, z0 + 0.42), r_m, r_m * 0.80, 8, 5, mat_s)
+        if k % 2 == 0:
+            fl_mat = "flower_crimson" if (k // 2) % 2 == 0 else "flower_magenta"
+            lb.add_uv_dome((mx + math.cos(th) * 0.22, my + math.sin(th) * 0.22, z0 + 0.42 + r_m * 0.56), 0.24, 0.20, 6, 4, fl_mat)
 
-    # Also check exact Gapura sign_side orientation for N vs S:
-    # Actually `sy < 0` -> `-sy = +1` (left is -X); `sy > 0` -> `-sy = -1` (left is +X)!
-    # Keep stairs & planter rings cleanly at z0=0.25 without protruding below 0.18
+    # Stepped granite access stairs (angled at NW/NE/SE)
     for deg in (42.0, 132.0, -42.0):
         sm = frame_xform((cx, cy), math.radians(deg), z0)
         for st in range(4):
@@ -1137,15 +1319,18 @@ def build_tugu_bundaran_ub(way: dict, nodes, palette, col):
             lb.add_box((12.45 + st * 0.28, -1.72, (h_step + 0.18) * 0.5), (0.42, 0.26, h_step + 0.18), "bundaran_granite_black", xform=sm)
             lb.add_box((12.45 + st * 0.28, +1.72, (h_step + 0.18) * 0.5), (0.42, 0.26, h_step + 0.18), "bundaran_granite_black", xform=sm)
 
-    # 10 small dark/terracotta-topped bollard lamps around the plaza
-    for k in range(10):
-        th = (k / 10.0) * math.tau + 0.18
-        lx = cx + 9.45 * math.cos(th)
-        ly = cy + 9.45 * math.sin(th)
-        lb.add_cylinder((lx, ly, z0 + 0.24), 0.18, 0.15, 0.35, 8, "bundaran_granite_black", smooth=False)
-        lb.add_cylinder((lx, ly, z0 + 0.59), 0.08, 0.06, 1.35, 8, "bundaran_cupola_bronze", smooth=True)
-        lb.add_cylinder((lx, ly, z0 + 1.94), 0.16, 0.10, 0.32, 8, "headlight_glow", smooth=True)
-        lb.add_cylinder((lx, ly, z0 + 2.26), 0.18, 0.02, 0.22, 8, "ub_terracotta", smooth=False)
+    # 12 Majapahit terracotta-brick mini-pillars / garden lamp piers around perimeter matching `bundaran ub.jpeg`!
+    for k in range(12):
+        th = (k / 12.0) * math.tau + 0.13
+        lx = cx + 11.45 * math.cos(th)
+        ly = cy + 11.45 * math.sin(th)
+        pm = frame_xform((lx, ly), th, z0 + 0.24)
+        lb.add_box((0.0, 0.0, 0.16), (0.58, 0.58, 0.32), "ub_terracotta_dark", xform=pm)
+        lb.add_box((0.0, 0.0, 0.72), (0.42, 0.42, 0.80), "ub_terracotta", xform=pm)
+        lb.add_box((0.0, 0.0, 1.18), (0.54, 0.54, 0.14), "bundaran_slate", xform=pm)
+        lb.add_cylinder((0.0, 0.0, 1.25), 0.12, 0.10, 0.42, 8, "bundaran_cupola_bronze", xform=pm, smooth=True)
+        lb.add_cylinder((0.0, 0.0, 1.67), 0.16, 0.12, 0.32, 8, "lamp_warm_glow", xform=pm, smooth=True)
+        lb.add_cylinder((0.0, 0.0, 1.99), 0.22, 0.02, 0.26, 4, "ub_terracotta_dark", xform=pm, smooth=False)
 
     # Raised central circular fountain basin (r=6.8m) w/ granite rim & arcing water jets!
     lb.add_ring_wall((cx, cy), r_inner=6.18, r_outer=6.85, z_bot=z0 + 0.22, z_top=z0 + 1.04, segments=40, mat="bundaran_granite_black")
@@ -1221,28 +1406,35 @@ def build_tugu_bundaran_ub(way: dict, nodes, palette, col):
     lb.add_cylinder((cx, cy, z0 + 14.37), 0.055, 0.015, 2.20, 8, "chrome_metal")
 
     # Iconic giant curved 3D rim signage on BOTH South (-90°) AND West (180°) arcs!
+    # Raised MBKM +0.28m (clears white coping z0+1.02 cleanly!) + opaque dark curved backing band behind UB letters!
     for suffix, ang_deg in (("S", -90.0), ("W", 180.0)):
         ang_rad = math.radians(ang_deg)
-        # Subtle support struts inside coping lip behind floating letters
+        # Opaque dark charcoal curved backing band directly behind UNIVERSITAS BRAWIJAYA so it never reads backwards from behind
+        add_curved_band(
+            lb, (cx, cy), radius=12.74, z_bot=z0 + 1.48, z_top=z0 + 2.38,
+            thickness=0.10, center_angle_rad=ang_rad, arc_span_rad=math.radians(86.0),
+            mat="bundaran_granite_black", segments=28,
+        )
+        # Support struts tying backing band cleanly onto granite coping
         for ds in range(-4, 5):
             sa = ang_rad + math.radians(ds * 9.5)
             lb.add_box(
-                (cx + math.cos(sa) * 12.62, cy + math.sin(sa) * 12.62, z0 + 1.38),
-                (0.08, 0.08, 0.72),
+                (cx + math.cos(sa) * 12.66, cy + math.sin(sa) * 12.66, z0 + 1.24),
+                (0.08, 0.08, 0.52),
                 "bundaran_granite_black",
             )
         top_obj, _ = make_curved_3d_text(
             f"Hero_Sign_Bundaran_UB_{suffix}", "UNIVERSITAS BRAWIJAYA",
-            radius=12.88, center_xy=(cx, cy), z=z0 + 1.62,
+            radius=12.90, center_xy=(cx, cy), z=z0 + 1.92,
             center_angle_rad=ang_rad, arc_span_rad=math.radians(84.0),
-            size=0.84, depth=0.14, material=palette["bundaran_blue_text"],
+            size=0.82, depth=0.14, material=palette["bundaran_blue_text"],
             collection=col, resolution_u=1,
         )
         bot_obj, bot_bg = make_curved_3d_text(
             f"Hero_Sign_Bundaran_MBKM_{suffix}", "MERDEKA BELAJAR KAMPUS MERDEKA",
-            radius=12.88, center_xy=(cx, cy), z=z0 + 0.90,
+            radius=12.90, center_xy=(cx, cy), z=z0 + 1.22,
             center_angle_rad=ang_rad, arc_span_rad=math.radians(86.0),
-            size=0.38, depth=0.10, material=palette["bundaran_red_text"],
+            size=0.36, depth=0.10, material=palette["bundaran_red_text"],
             backing_material=palette["sign_white_3d"],
             collection=col, resolution_u=1,
         )
@@ -1312,9 +1504,18 @@ def build_filkom_tower_f(way: dict, nodes, palette, col):
                 fz = z0 + fl * fh
                 lb.add_box((0.0, 0.0, fz), (3.42, 3.42, 0.85 if fl in (0, floors) else 0.72), "filkom_ochre" if fl % 2 == 0 else "filkom_cream", xform=cm)
 
-    # Flat overhanging ochre roof canopy slab + mechanical core
+    # Flat overhanging ochre roof canopy slab + mechanical core + HVAC chillers
     lb.add_box((0.0, 0.0, z_top + 0.55), (tw_x + 2.8, tw_y + 2.8, 0.92), "filkom_ochre", xform=tf)
     lb.add_box((0.0, 0.0, z_top + 2.25), (tw_x * 0.46, tw_y * 0.48, 2.8), "filkom_charcoal", xform=tf)
+    add_hvac_cluster(lb, tf, (tw_x * 0.28, -tw_y * 0.28), z_top + 1.00, count=2)
+    add_hvac_cluster(lb, tf, (-tw_x * 0.28, tw_y * 0.28), z_top + 1.00, count=2)
+    # Glass-and-steel entrance porte-cochere canopy + foundation planters on podium front (North/West campus approach)
+    ent_f = tf @ Matrix.Rotation(-math.pi * 0.5, 4, "Z") @ Matrix.Translation((sy * 1.07 * 0.5, 0.0, 0.0))
+    lb.add_box((2.4, 0.0, 4.4), (5.0, 12.2, 0.34), "filkom_charcoal", xform=ent_f)
+    lb.add_box((2.4, 0.0, 4.58), (4.6, 11.4, 0.08), "glass_realistic_dark", xform=ent_f)
+    for py in (-5.2, 5.2):
+        lb.add_cylinder((4.5, py, 0.0), 0.22, 0.20, 4.3, 10, "filkom_charcoal", xform=ent_f)
+        add_planter_bed(lb, ent_f, (1.6, py * 1.38), 3.6, 1.15, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
 
     # Iconic Blue Podium Fascia Sign (`filkom_sign_blue`) sitting cleanly right on the outer edge of the charcoal podium parapet
     pod_hx = sx * 1.07 * 0.5 + 0.18
@@ -1345,6 +1546,10 @@ def build_filkom_block(name: str, way: dict, nodes, floors: int, floor_h: float,
         accent_trim_mat="filkom_ochre", pilaster_spacing=4.2,
         pilaster_width=0.44, pilaster_depth=0.34, parapet_h=1.10,
     )
+    cx, cy = polygon_centroid(pts)
+    rf = frame_xform((cx, cy), dominant_edge_angle(pts), plinth_h + floors * floor_h)
+    add_hvac_cluster(lb, rf, (-2.8, 0.0), 0.0, count=2)
+    add_stair_bulkhead(lb, rf, (3.2, 0.0), 0.0, size=(3.8, 3.2, 2.3), mat="filkom_cream")
     return [lb.finalize()]
 
 
@@ -1459,6 +1664,13 @@ def build_feb_utama(way: dict, nodes, palette, col):
     # Entrance stairs
     for st in range(3):
         lb.add_box((4.4 - st * 0.4, 0.0, st * 0.22 + 0.11), (1.8 - st * 0.45, 11.2, 0.22), "feb_trim_white", xform=pf)
+    # Flanking foundation planter boxes & terracotta urns beside FEB massive columns
+    for sy in (-7.9, 7.9):
+        add_planter_bed(lb, pf, (1.8, sy), 3.4, 1.25, z_base=0.0, curb_mat="feb_charcoal", include_flowers=True)
+        add_terracotta_urn(lb, pf, (4.2, sy * 0.88, 0.0), scale=1.05)
+    # Rooftop HVAC cluster & stair bulkhead on rear flat wing
+    add_hvac_cluster(lb, ff, (-11.5, -5.5), 7.6, count=3)
+    add_stair_bulkhead(lb, ff, (-11.5, 5.5), 7.6, size=(4.4, 3.6, 2.5), mat="feb_terracotta")
 
     # Crisp 3-line white 3D signage facing South toward Lapangan Rektorat!
     extras.append(place_sign("Hero_Sign_FEB_1", "GEDUNG UTAMA", pf, (3.52, 0.0, 10.05), 0.0, 0.78, palette["sign_white_3d"], col, depth=0.10))
@@ -1549,7 +1761,10 @@ def build_masjid_raden_patah(way: dict, minaret_way: dict | None, nodes, palette
     lb.add_uv_dome((0.0, 0.0, 30.7), 1.58, 2.60, 12, 7, "ub_mosque_green", xform=mm, onion_pinch=0.45)
     lb.add_cylinder((0.0, 0.0, 33.5), 0.14, 0.03, 2.4, 8, "sign_gold_3d", xform=mm)
 
-    # 3D signage `MASJID RADEN PATAH` facing South & West
+    # 3D signage `MASJID RADEN PATAH` facing South & West + flanking planter beds w/ rich shrubs
+    for sy in (-12.0, 12.0):
+        add_planter_bed(lb, hf, (sy, -hall_d * 0.5 - 2.35), 5.6, 1.35, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
+        add_planter_bed(lb, hf, (-hall_w * 0.5 - 2.35, sy), 1.35, 5.6, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
     extras.append(place_sign("Hero_Sign_MRP_S", "MASJID RADEN PATAH", hf, (0.0, -hall_d * 0.5 - 1.38, hall_z0 + 11.4), -math.pi * 0.5, 0.95, palette["sign_gold_3d"], col, depth=0.12))
     extras.append(place_sign("Hero_Sign_MRP_W", "MASJID RADEN PATAH", hf, (-hall_w * 0.5 - 1.38, 0.0, hall_z0 + 11.4), math.pi, 0.95, palette["sign_gold_3d"], col, depth=0.12))
     return [lb.finalize()] + extras
@@ -1592,6 +1807,9 @@ def build_widyaloka(way: dict, nodes, palette, col):
     lb.add_box((2.2, 0.0, 10.35), (6.6, 18.0, 1.15), "ub_navy", xform=pf)
     lb.add_box((2.2, 0.0, 11.10), (7.0, 18.4, 0.36), "rektorat_roof_brown", xform=pf)
     lb.add_box((-0.2, 0.0, 5.2), (0.8, 12.5, 8.0), "glass_realistic_dark", xform=pf)
+    for sy in (-8.4, 8.4):
+        add_terracotta_urn(lb, pf, (5.4, sy, 0.0), scale=1.10)
+        add_planter_bed(lb, pf, (2.4, sy * 1.16), 3.6, 1.15, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
     extras.append(place_sign("Hero_Sign_Widyaloka", "GEDUNG WIDYALOKA", pf, (5.76, 0.0, 10.35), 0.0, 0.68, palette["sign_gold_3d"], col, depth=0.10))
     return [lb.finalize()] + extras
 
@@ -1634,6 +1852,10 @@ def build_perpustakaan_pusat(rel: dict, ways, nodes, palette, col):
     lb.add_box((2.4, 0.0, 5.62), (5.2, 14.2, 0.16), "sign_gold_3d", xform=pf)
     for sy in (-5.6, 5.6):
         lb.add_cylinder((4.2, sy, 0.58), 0.30, 0.28, 4.6, 10, "bundaran_granite_black", xform=pf)
+        add_planter_bed(lb, pf, (1.8, sy * 1.62), 4.2, 1.15, z_base=0.0, curb_mat="bundaran_slate", include_flowers=True)
+    # Rooftop MEP/HVAC chillers & stair bulkhead on Perpustakaan Pusat outer flat deck
+    add_hvac_cluster(lb, frame_xform(polygon_centroid(outer_pts), dominant_edge_angle(outer_pts), 13.8), (18.0, 14.0), 0.0, count=3)
+    add_stair_bulkhead(lb, frame_xform(polygon_centroid(outer_pts), dominant_edge_angle(outer_pts), 13.8), (-18.0, 14.0), 0.0, size=(4.8, 3.8, 2.7), mat="rektorat_white")
     extras.append(place_sign("Hero_Sign_Perpustakaan", "PERPUSTAKAAN UB", pf, (5.16, 0.5, 5.22), 0.0, 0.68, palette["sign_gold_3d"], col, depth=0.10))
     extras.append(place_logo("Hero_Logo_Perpustakaan", pf, (5.18, -5.8, 5.22), 0.0, 1.25, 1.25, col))
     return [lb.finalize()] + extras
@@ -1656,6 +1878,8 @@ def build_perpustakaan_baru(way: dict, nodes, palette, col):
     rf = frame_xform((cx, cy), ang, 21.0)
     lb.add_box((0.0, 0.0, 1.2), (10.5, 16.5, 2.4), "glass_realistic_dark", xform=rf)
     lb.add_box((0.0, 0.0, 2.55), (11.2, 17.2, 0.36), "ub_navy", xform=rf)
+    add_hvac_cluster(lb, rf, (-8.8, 0.0), 0.0, count=2)
+    add_stair_bulkhead(lb, rf, (8.8, 0.0), 0.0, size=(4.2, 3.4, 2.6), mat="rektorat_white")
     return [lb.finalize()]
 
 
@@ -1691,6 +1915,8 @@ def build_samantha_krida(way: dict, nodes, palette, col):
     lb.add_box((4.4, 0.0, 10.45), (9.2, 20.9, 0.48), "bundaran_slate", xform=pf)
     for py in (-8.2, -2.8, 2.8, 8.2):
         lb.add_cylinder((7.8, py, 0.0), 0.46, 0.40, 9.5, 10, "rektorat_white", xform=pf)
+    for sy in (-12.0, 12.0):
+        add_planter_bed(lb, pf, (4.8, sy), 5.0, 1.35, z_base=0.0, curb_mat="ub_terracotta", include_flowers=True)
     extras.append(place_sign("Hero_Sign_Samkri", "SAMANTHA KRIDA", pf, (9.16, 0.0, 10.12), 0.0, 0.92, palette["sign_gold_3d"], col, depth=0.12))
     return [lb.finalize()] + extras
 
@@ -1727,6 +1953,8 @@ def build_gor_pertamina(way: dict, nodes, palette, col):
     lb.add_box((2.4, 0.0, 4.2), (4.8, 17.5, 7.6), "glass_realistic_dark", xform=ff)
     lb.add_box((3.2, 0.0, 8.2), (6.4, 19.6, 0.74), "pertamina_blue", xform=ff)
     lb.add_box((3.2, 0.0, 8.86), (6.8, 20.0, 0.56), "pertamina_red", xform=ff)
+    for sy in (-11.6, 11.6):
+        add_planter_bed(lb, ff, (2.2, sy), 4.4, 1.25, z_base=0.0, curb_mat="bundaran_slate", include_flowers=True)
     extras.append(place_sign("Hero_Sign_GOR_Pertamina", "GOR PERTAMINA UB", ff, (6.72, 0.0, 8.50), 0.0, 0.82, palette["sign_white_3d"], col, depth=0.10))
     return [lb.finalize()] + extras
 
