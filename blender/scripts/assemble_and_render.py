@@ -200,11 +200,20 @@ def extract_prop_roots_and_meshes(props_objs: list[bpy.types.Object]) -> tuple[d
     """Extract prototype root objects and single-mesh datablocks from ub-props.glb."""
     wanted = {
         "angsana": "Prop_Tree_Angsana",
+        "flamboyan": "Prop_Tree_Flamboyan",
         "palm": "Prop_Tree_Palm",
         "lamp": "Prop_StreetLamp",
+        "double_lamp": "Prop_DoubleLamp_Banner",
         "bench": "Prop_Bench",
         "shelter": "Prop_Beam_Shelter",
         "signpost": "Prop_UB_Signpost",
+        "gazebo": "Prop_Gazebo_UB",
+        "pergola": "Prop_Pergola_Selasar",
+        "planter": "Prop_Planter_Shrubs",
+        "fence": "Prop_Fence_UB_Segment",
+        "halte": "Prop_Halte_UB",
+        "bollard": "Prop_Bollard_Set",
+        "trashbin": "Prop_TrashBin_Pair",
     }
     roots: dict[str, bpy.types.Object] = {}
     meshes: dict[str, bpy.types.Mesh] = {}
@@ -236,7 +245,11 @@ def scatter_campus_props(
 ) -> dict[str, int]:
     """Scatter instanced trees, street lamps, benches, signposts, 6 Beam shelters & parked rovers."""
     rng = random.Random(202612)
-    counts = {"shelter": 0, "beam_parked": 0, "signpost": 0, "angsana": 0, "palm": 0, "lamp": 0, "bench": 0}
+    counts = {
+        "shelter": 0, "beam_parked": 0, "signpost": 0, "angsana": 0, "flamboyan": 0,
+        "palm": 0, "lamp": 0, "double_lamp": 0, "bench": 0, "gazebo": 0,
+        "pergola": 0, "planter": 0, "fence": 0, "halte": 0, "bollard": 0, "trashbin": 0,
+    }
 
     placed_xy: list[tuple[float, float, float]] = []  # (x, y, keepout_radius)
 
@@ -256,6 +269,9 @@ def scatter_campus_props(
             return True
         # Keep Gapura Veteran immediate drive-through corridor clear
         if -64.0 < x < -38.0 and -395.0 < y < -348.0:
+            return True
+        # Keep Lapangan Rektorat central E-W ceremonial promenade clear
+        if -58.0 < x < 54.0 and -8.0 < y < 6.0:
             return True
         return False
 
@@ -460,6 +476,113 @@ def scatter_campus_props(
             placed_xy.append((tx, ty, 3.8))
             counts["palm"] += 1
 
+    # 7. Pass 2 Streetscape Ornaments: Flamboyan, DoubleLamp_Banner, Gazebo, Pergola, Planter, Fence, Halte, Bollards, TrashBins
+    def spawn_prop(key: str, name: str, pref_xy: tuple[float, float], yaw: float, radius: float = 1.6, scale: float = 1.0, check_road: bool = True, exact: bool = False):
+        if key not in prop_roots:
+            return False
+        sx, sy = pref_xy if exact else find_clear_spot(pref_xy, radius=radius, bldg_tree=bldg_tree, road_tree=road_tree)
+        if not exact and check_road and not is_area_clear(sx, sy, radius, bldg_tree, road_tree, check_road=True):
+            return False
+        sz = ground_z(sx, sy)
+        root = prop_roots[key]
+        if len(root.children) > 1:
+            duplicate_hierarchy(root, col_props, name, Vector((sx, sy, sz)), rot_z=yaw)
+        else:
+            spawn_instance(name, prop_meshes[key], (sx, sy, sz), yaw, scale, col_props)
+        placed_xy.append((sx, sy, max(1.0, radius)))
+        counts[key] += 1
+        return True
+
+    # Iconic Flamboyan red-orange flowering accent trees (campus lawns & plazas)
+    flamboyan_spots = [
+        (-52.0, 42.0), (52.0, 42.0), (138.0, 46.0), (208.0, 44.0),
+        (110.0, -82.0), (35.0, -135.0), (-82.0, -90.0), (-155.0, 62.0),
+        (-130.0, -180.0), (165.0, -175.0), (225.0, -155.0), (-18.0, 155.0),
+        (82.0, 165.0), (-180.0, 210.0), (140.0, 290.0), (-75.0, -320.0),
+        (45.0, -320.0), (255.0, -15.0), (15.0, 285.0), (-210.0, -25.0),
+    ]
+    for i, xy in enumerate(flamboyan_spots):
+        spawn_prop("flamboyan", f"Flamboyan_{i:02d}", xy, rng.uniform(0.0, math.tau), radius=3.0, scale=rng.uniform(0.88, 1.15))
+
+    # Double-arm boulevard lamps with UB navy/gold banners lining Gapura–Bundaran & Rektorat approaches
+    double_lamp_spots = [
+        (-60.5, -352.0, 0.0), (-41.5, -352.0, 0.0),
+        (-60.5, -315.0, 0.0), (-41.5, -315.0, 0.0),
+        (-60.5, -278.0, 0.0), (-41.5, -278.0, 0.0),
+        (41.5, -52.0, 0.0), (41.5, -26.0, 0.0), (41.5, 18.0, 0.0), (41.5, 42.0, 0.0),
+        (-36.0, -18.0, math.pi * 0.5), (-36.0, 16.0, math.pi * 0.5),
+        (-12.0, -26.0, 0.0), (16.0, -26.0, 0.0), (-12.0, 24.0, 0.0), (16.0, 24.0, 0.0),
+        (104.0, -12.0, math.pi * 0.5), (138.0, 48.0, 0.0),
+    ]
+    for i, (lx, ly, yaw) in enumerate(double_lamp_spots):
+        spawn_prop("double_lamp", f"DoubleLamp_{i:02d}", (lx, ly), yaw, radius=1.2, check_road=True)
+
+    # Campus Javanese Gazebos in quiet green corners (clear of Lapangan center sightline!)
+    gazebo_spots = [
+        (-28.0, -48.0, 0.0), (156.0, 62.0, math.pi * 0.25),
+        (44.0, -148.0, 0.0), (-165.0, -70.0, 0.0),
+        (65.0, 195.0, math.pi * 0.1), (-115.0, 165.0, 0.0),
+    ]
+    for i, (gx, gy, yaw) in enumerate(gazebo_spots):
+        spawn_prop("gazebo", f"Gazebo_{i:02d}", (gx, gy), yaw, radius=2.4)
+
+    # Covered Pergola Selasar walkways beside Lapangan/Perpus & MRP
+    pergola_spots = [
+        (-34.0, -48.0, math.pi * 0.5), (168.0, 40.0, 0.0),
+        (46.0, -120.0, math.pi * 0.5), (-12.0, -44.0, 0.0),
+    ]
+    for i, (px, py, yaw) in enumerate(pergola_spots):
+        spawn_prop("pergola", f"Pergola_{i:02d}", (px, py), yaw, radius=2.2)
+
+    # Lush terracotta planter shrubs along Lapangan Rektorat promenade edges & Gapura wings
+    planter_spots = [
+        (-42.0, -9.5, 0.0), (-42.0, 7.5, 0.0),
+        (-24.0, -9.5, 0.0), (-24.0, 7.5, 0.0),
+        (-4.0, -9.5, 0.0), (-4.0, 7.5, 0.0),
+        (16.0, -9.5, 0.0), (16.0, 7.5, 0.0),
+        (36.0, -9.5, 0.0), (36.0, 7.5, 0.0),
+        (-69.0, -372.0, 0.0), (-33.0, -372.0, 0.0),
+        (160.0, 52.0, 0.0), (182.0, 52.0, 0.0),
+    ]
+    for i, (px, py, yaw) in enumerate(planter_spots):
+        spawn_prop("planter", f"Planter_{i:02d}", (px, py), yaw, radius=1.2, exact=True)
+
+    # Modular Pagar Kampus UB flanking Gapura Utama Veteran (strictly outside gate piers!)
+    fence_y = -370.4
+    for i, fx in enumerate((-70.5, -75.2, -79.9, -84.6, -89.3, -94.0, -98.7)):
+        if is_area_clear(fx, fence_y, 0.8, bldg_tree, road_tree, check_road=False):
+            spawn_prop("fence", f"Fence_Vet_W_{i:02d}", (fx, fence_y), 0.0, radius=0.8, exact=True)
+    for i, fx in enumerate((-32.2, -27.5, -22.8, -18.1, -13.4, -8.7, -4.0)):
+        if is_area_clear(fx, fence_y, 0.8, bldg_tree, road_tree, check_road=False):
+            spawn_prop("fence", f"Fence_Vet_E_{i:02d}", (fx, fence_y), 0.0, radius=0.8, exact=True)
+
+    # Modern UB Shuttle Bus Shelters (Halte UB)
+    halte_spots = [
+        (-86.0, -356.0, 0.0),
+        (114.0, -44.0, math.pi * 0.5),
+        (46.0, 125.0, math.pi * 0.5),
+        (-28.0, 290.0, 0.0),
+    ]
+    for i, (hx, hy, yaw) in enumerate(halte_spots):
+        spawn_prop("halte", f"Halte_UB_{i:02d}", (hx, hy), yaw, radius=2.4)
+
+    # Safety Bollard Sets near Gapura & Bundaran / Lapangan crossings
+    bollard_spots = [
+        (-61.5, -363.5, 0.0), (-40.5, -363.5, 0.0),
+        (42.0, -1.0, math.pi * 0.5), (-38.0, -1.0, math.pi * 0.5),
+    ]
+    for i, (bx, by, yaw) in enumerate(bollard_spots):
+        spawn_prop("bollard", f"Bollards_{i:02d}", (bx, by), yaw, radius=0.6, exact=True)
+
+    # Dual Organic/Inorganic Trash Bins beside benches, shelters & Halte
+    trash_spots = [
+        (-25.0, -31.5, 0.0), (14.0, -31.5, 0.0), (36.0, 31.5, math.pi),
+        (51.0, -44.5, 0.0), (166.0, 56.0, 0.0), (-34.5, -350.0, math.pi * 0.5),
+        (54.0, -142.0, 0.0),
+    ]
+    for i, (tx, ty, yaw) in enumerate(trash_spots):
+        spawn_prop("trashbin", f"TrashBin_{i:02d}", (tx, ty), yaw, radius=0.8, exact=False)
+
     return counts
 
 
@@ -581,7 +704,7 @@ def aim_camera(cam_obj: bpy.types.Object, location: tuple[float, float, float], 
     cam_obj.rotation_euler = rot_quat.to_euler()
     cam_obj.data.lens = lens
     cam_obj.data.clip_start = 0.2
-    cam_obj.data.clip_end = 4000.0
+    cam_obj.data.clip_end = 7000.0
 
 
 def setup_lighting_and_cameras(col_lc) -> dict[str, bpy.types.Object]:
@@ -645,10 +768,10 @@ def setup_lighting_and_cameras(col_lc) -> dict[str, bpy.types.Object]:
 
     # Cameras
     cam_defs = {
-        "Cam_01_Overview": ((-240.0, -590.0, 425.0), (45.0, 25.0, 10.0), 30.0),
+        "Cam_01_Overview": ((-245.0, -610.0, 420.0), (45.0, 25.0, 14.0), 30.0),
         "Cam_02_Gapura": ((-50.5, -398.0, 3.2), (-51.0, -340.0, 6.2), 26.0),
-        "Cam_03_Rektorat": ((105.0, -56.0, 21.5), (-35.0, 14.0, 11.5), 24.0),
-        "Cam_04_MRP_Samkri_FILKOM": ((360.0, -290.0, 96.0), (128.0, -42.0, 18.0), 26.0),
+        "Cam_03_Rektorat": ((105.0, -56.0, 21.5), (-38.0, 14.0, 18.0), 23.0),
+        "Cam_04_MRP_Samkri_FILKOM": ((360.0, -290.0, 98.0), (122.0, -40.0, 20.0), 26.0),
         "Cam_05_Showcase": (
             (SHOWCASE_ORIGIN.x + 0.55, SHOWCASE_ORIGIN.y - 13.8, 2.05),
             (SHOWCASE_ORIGIN.x + 0.65, SHOWCASE_ORIGIN.y + 0.25, 1.05),
