@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import { SoundFX } from './audio/SoundFX';
+import { CameraRig } from './camera/CameraRig';
+import { InputManager } from './input/InputManager';
+import { PlayerController } from './player/PlayerController';
+import './styles.css';
+import type { Landmark, TimePreset, TransportMode } from './types';
+import { HudController } from './ui/HudController';
+import { CollisionSystem } from './world/CollisionSystem';
+import { SkyAndLighting } from './world/SkyAndLighting';
+import { loadCampusWorld } from './world/WorldLoader';
+
+const TIME_ORDER: TimePreset[] = ['pagi', 'siang', 'sore'];
+const MODE_HOTKEYS: Record<1 | 2 | 3 | 4, TransportMode> = {
+  1: 'walk',
+  2: 'bicycle',
+  3: 'beam',
+  4: 'motor',
+};
+
+function findNearestLandmark(x: number, z: number, landmarks: Landmark[]): { landmark: Landmark | null; dist: number } {
+  let best: Landmark | null = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    const d = Math.hypot(x - lm.localX, z - lm.localZ);
+    if (d < bestDist) {
+      bestDist = d;
+      best = lm;
+    }
+  }
+  return { landmark: best, dist: bestDist };
+}
+
+async function bootstrap(): Promise<void> {
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  const hudRoot = document.getElementById('hud-root') as HTMLElement | null;
+  if (!canvas || !hudRoot) {
+    throw new Error('Elemen #game-canvas atau #hud-root tidak ditemukan di halaman.');
+  }
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 7200);
+  const skyLighting = new SkyAndLighting(scene, renderer);
+  const sfx = new SoundFX();
+
+  let player: PlayerController | null = null;
+  let cameraRig: CameraRig | null = null;
+  let collision: CollisionSystem | null = null;
+  let landmarks: Landmark[] = [];
+  let hud!: HudController;
+
+  const switchMode = (mode: TransportMode) => {
+    if (!player) return;
+    player.setMode(mode);
+    hud.setActiveMode(mode);
+    sfx.playClick();
+  };
+
+  const cycleTime = () => {
+    const idx = TIME_ORDER.indexOf(skyLighting.preset);
+    const next = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
+    skyLighting.setTimePreset(next);
+    hud.setTimePreset(next);
+    sfx.playClick();
+  };
+
+  const toggleCamera = () => {
+    if (!cameraRig || !player) return;
+    const next = cameraRig.toggleMode(player.position, player.yaw);
+    hud.setCameraMode(next);
+    sfx.playClick();
+  };
+
+  const teleportTo = (lm: Landmark) => {
+    if (!player || !collision || !cameraRig) return;
+    const safePos = collision.findSafeTeleportPosition(lm.localX, lm.localZ);
+    // Face directly toward the landmark
+    const faceYaw = Math.atan2(-(lm.localX - safePos.x), -(lm.localZ - safePos.z));
+    player.teleport(safePos, faceYaw);
+    cameraRig.setMode('third-person', player.position, player.yaw);
+    hud.setCameraMode('third-person');
+    sfx.playClick();
+  };
+
+  const input = new InputManager(canvas, {
+    onModeHotkey: (idx) => switchMode(MODE_HOTKEYS[idx]),
+    onToggleCamera: toggleCamera,
+    onCycleTime: cycleTime,
+    onToggleMap: () => hud.toggleMapModal(),
+    onToggleHelp: () => hud.toggleHelpModal(),
+    onBell: () => {
+      if (player) sfx.playBell(player.currentMode);
+    },
+    onEscape: () => hud.closeModals(),
+  });
+
+  hud = new HudController(hudRoot, {
+    onSelectMode: switchMode,
+    onTeleport: teleportTo,
+    onCycleTime: cycleTime,
+    onToggleCamera: toggleCamera,
+    onToggleAudio: () => sfx.toggle(),
+    onBell: () => {
+      if (player) sfx.playBell(player.currentMode);
+    },
+    onModalStateChange: (open) => input.setModalOpen(open),
+    onDiscoveryUnlocked: () => sfx.playDiscovery(),
+    onVirtualJoystick: (f, t, sprint) => input.setVirtualJoystick(f, t, sprint),
+  });
+
+  // WebGL context loss guard
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+  });
+
+  try {
+    const world = await loadCampusWorld((pct, label) => hud.updateLoading(pct, label));
+    landmarks = world.landmarksData.landmarks;
+
+    scene.add(world.terrainGroup);
+    scene.add(world.heroGroup);
+    scene.add(world.buildingsGroup);
+    scene.add(world.collidersGroup);
+    scene.add(world.streetscapeGroup);
+
+    collision = new CollisionSystem(world.collidersGroup);
+    player = new PlayerController(
+      world.studentScene,
+      world.bicycleScene,
+      world.beamRoverScene,
+      world.motorcycleScene,
+      collision,
+    );
+    scene.add(player.root);
+
+    cameraRig = new CameraRig(camera, collision);
+    cameraRig.snapToTarget(player.position, player.yaw);
+    skyLighting.updateShadowTarget(player.position.x, player.position.z);
+
+    hud.mountGameHud(landmarks, world.minimapRoads);
+
+    // Expose read-only telemetry hook for automated QA/playtesting
+    Object.assign(window, {
+      __KELILING_UB__: {
+        renderer,
+        scene,
+        camera,
+        getTelemetry: () => {
+          if (!player || !cameraRig) return null;
+          const near = findNearestLandmark(player.position.x, player.position.z, landmarks);
+          return {
+            x: Number(player.position.x.toFixed(2)),
+            y: Number(player.position.y.toFixed(2)),
+            z: Number(player.position.z.toFixed(2)),
+            yaw: Number(player.yaw.toFixed(3)),
+            speedKmh: Number(player.speedKmh.toFixed(1)),
+            mode: player.currentMode,
+            cameraMode: cameraRig.currentMode,
+            timePreset: skyLighting.preset,
+            nearest: near.landmark?.id ?? null,
+            nearestDist: Number(near.dist.toFixed(1)),
+            scatterInstances: world.scatterStats.totalInstances,
+            scatterDrawCalls: world.scatterStats.drawCalls,
+            colliders: collision?.meshCount ?? 0,
+          };
+        },
+        setMode: switchMode,
+        teleportToId: (id: string) => {
+          const lm = landmarks.find((l) => l.id === id);
+          if (lm) teleportTo(lm);
+        },
+        setTimePreset: (p: TimePreset) => {
+          skyLighting.setTimePreset(p);
+          hud.setTimePreset(p);
+        },
+        toggleCamera,
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Keliling UB] Load error:', err);
+    hud.showLoadingError(message);
+    return;
+  }
+
+  const onResize = () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+  window.addEventListener('resize', onResize);
+
+  const timer = new THREE.Timer();
+  timer.connect(document);
+
+  let shadowTimer = 0;
+  renderer.setAnimationLoop(() => {
+    timer.update();
+    const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+
+    const axes = input.getMoveAxes();
+    const orbit = input.consumeOrbit();
+
+    if (player && cameraRig) {
+      if (cameraRig.currentMode === 'third-person') {
+        player.update(dt, axes);
+      }
+      cameraRig.update(dt, player.position, player.yaw, player.speed, player.currentMode, orbit, axes);
+      sfx.updateVehicleHum(player.currentMode, player.speedMs);
+
+      // Update shadow focus smoothly
+      shadowTimer += dt;
+      if (shadowTimer >= 0.05) {
+        shadowTimer = 0;
+        const focusX = cameraRig.currentMode === 'drone' ? camera.position.x : player.position.x;
+        const focusZ = cameraRig.currentMode === 'drone' ? camera.position.z : player.position.z;
+        skyLighting.updateShadowTarget(focusX, focusZ);
+      }
+
+      const near = findNearestLandmark(player.position.x, player.position.z, landmarks);
+      hud.updateFrame(
+        player.position.x,
+        player.position.z,
+        player.yaw,
+        player.speedKmh,
+        player.currentMode,
+        near.landmark,
+        near.dist,
+      );
+    }
+
+    renderer.render(scene, camera);
+  });
+}
+
+void bootstrap();
