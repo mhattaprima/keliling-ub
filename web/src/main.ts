@@ -74,6 +74,7 @@ async function bootstrap(): Promise<void> {
   let player: PlayerController | null = null;
   let cameraRig: CameraRig | null = null;
   let collision: CollisionSystem | null = null;
+  let world: Awaited<ReturnType<typeof loadCampusWorld>> | null = null;
   let landmarks: Landmark[] = [];
   let hud!: HudController;
 
@@ -150,21 +151,22 @@ async function bootstrap(): Promise<void> {
   });
 
   try {
-    const world = await loadCampusWorld((pct, label) => hud.updateLoading(pct, label));
-    landmarks = world.landmarksData.landmarks;
+    const loadedWorld = await loadCampusWorld(renderer, (pct, label) => hud.updateLoading(pct, label));
+    world = loadedWorld;
+    landmarks = loadedWorld.landmarksData.landmarks;
 
-    scene.add(world.terrainGroup);
-    scene.add(world.heroGroup);
-    scene.add(world.buildingsGroup);
-    scene.add(world.collidersGroup);
-    scene.add(world.streetscapeGroup);
+    scene.add(loadedWorld.terrainGroup);
+    scene.add(loadedWorld.heroGroup);
+    scene.add(loadedWorld.buildingsGroup);
+    scene.add(loadedWorld.collidersGroup);
+    scene.add(loadedWorld.streetscapeGroup);
 
-    collision = new CollisionSystem(world.collidersGroup);
+    collision = new CollisionSystem(loadedWorld.collidersGroup);
     player = new PlayerController(
-      world.studentScene,
-      world.bicycleScene,
-      world.beamRoverScene,
-      world.motorcycleScene,
+      loadedWorld.studentScene,
+      loadedWorld.bicycleScene,
+      loadedWorld.beamRoverScene,
+      loadedWorld.motorcycleScene,
       collision,
     );
     scene.add(player.root);
@@ -173,7 +175,7 @@ async function bootstrap(): Promise<void> {
     cameraRig.snapToTarget(player.position, player.yaw, 0.12);
     skyLighting.updateShadowTarget(player.position.x, player.position.z);
 
-    hud.mountGameHud(landmarks, world.minimapRoads);
+    hud.mountGameHud(landmarks, loadedWorld.minimapRoads);
 
     // Expose read-only telemetry hook for automated QA/playtesting
     Object.assign(window, {
@@ -195,9 +197,10 @@ async function bootstrap(): Promise<void> {
             timePreset: skyLighting.preset,
             nearest: near.landmark?.id ?? null,
             nearestDist: Number(near.dist.toFixed(1)),
-            scatterInstances: world.scatterStats.totalInstances,
-            scatterDrawCalls: world.scatterStats.drawCalls,
+            scatterInstances: loadedWorld.scatterStats.totalInstances,
+            scatterDrawCalls: loadedWorld.scatterStats.drawCalls,
             colliders: collision?.meshCount ?? 0,
+            pbrStats: loadedWorld.pbr.stats,
           };
         },
         setMode: switchMode,
@@ -233,6 +236,8 @@ async function bootstrap(): Promise<void> {
   renderer.setAnimationLoop(() => {
     timer.update();
     const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+
+    world?.pbr.update(dt);
 
     const axes = input.getMoveAxes();
     const orbit = input.consumeOrbit();

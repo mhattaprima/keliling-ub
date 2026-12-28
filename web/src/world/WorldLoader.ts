@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LandmarksFile, MinimapRoadsFile, ScatterFile } from '../types';
+import { PbrMaterialRegistry } from './pbr/PbrMaterialRegistry';
 
 export interface LoadedWorld {
   terrainGroup: THREE.Group;
@@ -16,6 +17,7 @@ export interface LoadedWorld {
   landmarksData: LandmarksFile;
   minimapRoads: MinimapRoadsFile;
   scatterStats: { totalInstances: number; drawCalls: number };
+  pbr: PbrMaterialRegistry;
 }
 
 function tuneMaterial(mat: THREE.Material): void {
@@ -23,7 +25,9 @@ function tuneMaterial(mat: THREE.Material): void {
   const n = mat.name.toLowerCase();
   if (n.includes('glass') || n.includes('window')) {
     mat.envMapIntensity = 1.35;
-    mat.roughness = Math.min(mat.roughness, 0.14);
+    if (!mat.roughnessMap) {
+      mat.roughness = Math.min(mat.roughness, 0.14);
+    }
   } else if (n.includes('gold') || n.includes('bronze') || n.includes('chrome')) {
     mat.envMapIntensity = 1.25;
   } else if (n.includes('logo')) {
@@ -141,6 +145,7 @@ function buildInstancedStreetscape(
 }
 
 export async function loadCampusWorld(
+  renderer: THREE.WebGLRenderer,
   onProgress: (percent: number, label: string) => void,
 ): Promise<LoadedWorld> {
   const dracoLoader = new DRACOLoader();
@@ -203,19 +208,24 @@ export async function loadCampusWorld(
 
   dracoLoader.dispose();
 
+  const pbr = new PbrMaterialRegistry(renderer);
+
   const terrainGroup = terrainGltf.scene;
   terrainGroup.name = 'World_Terrain_Roads';
+  pbr.applyToObject(terrainGroup, 'world');
   configureShadows(terrainGroup, false, true);
   // Subtle polygon offset guard on mountain/horizon layers not needed since Z layers are float32
   freezeStaticTransforms(terrainGroup);
 
   const heroGroup = heroGltf.scene;
   heroGroup.name = 'World_Hero_Landmarks';
+  pbr.applyToObject(heroGroup, 'world');
   configureShadows(heroGroup, true, true);
   freezeStaticTransforms(heroGroup);
 
   const buildingsGroup = buildingsGltf.scene;
   buildingsGroup.name = 'World_Campus_Buildings';
+  pbr.applyToObject(buildingsGroup, 'world');
   configureShadows(buildingsGroup, true, true);
   freezeStaticTransforms(buildingsGroup);
 
@@ -223,6 +233,13 @@ export async function loadCampusWorld(
   collidersGroup.name = 'World_Colliders';
   collidersGroup.visible = false;
   freezeStaticTransforms(collidersGroup);
+
+  // Project local box UVs and enhance PBR materials BEFORE instancing streetscape & parked Beam Rovers.
+  pbr.applyToObject(propsGltf.scene, 'local');
+  pbr.applyToObject(studentGltf.scene, 'local');
+  pbr.applyToObject(beamGltf.scene, 'local');
+  pbr.applyToObject(bicycleGltf.scene, 'local');
+  pbr.applyToObject(motorGltf.scene, 'local');
 
   const { group: streetscapeGroup, totalInstances, drawCalls } = buildInstancedStreetscape(
     propsGltf.scene,
@@ -248,5 +265,6 @@ export async function loadCampusWorld(
     landmarksData,
     minimapRoads,
     scatterStats: { totalInstances, drawCalls },
+    pbr,
   };
 }
