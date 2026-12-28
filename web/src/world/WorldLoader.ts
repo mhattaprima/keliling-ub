@@ -34,8 +34,12 @@ function tuneMaterial(mat: THREE.Material): void {
     // Allow alpha cutout cleanly if texture has alpha, keep crisp albedo
     mat.alphaTest = 0.05;
     mat.side = THREE.DoubleSide;
-  } else if (n.includes('water_jet') || n.includes('lamp_warm_glow')) {
-    mat.emissiveIntensity = 1.1;
+  } else if (n.includes('water_jet')) {
+    mat.emissiveIntensity = 0.45;
+  } else if (n.includes('lamp_warm_glow')) {
+    mat.emissiveIntensity = 1.65;
+  } else if (n.includes('headlight_glow') || n.includes('taillight_glow')) {
+    mat.emissiveIntensity = 1.8;
   }
 }
 

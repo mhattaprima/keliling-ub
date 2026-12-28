@@ -7,6 +7,7 @@ import './styles.css';
 import type { Landmark, TimePreset, TransportMode } from './types';
 import { HudController } from './ui/HudController';
 import { CollisionSystem } from './world/CollisionSystem';
+import { PostProcessing } from './world/PostProcessing';
 import { SkyAndLighting } from './world/SkyAndLighting';
 import { loadCampusWorld } from './world/WorldLoader';
 
@@ -69,6 +70,8 @@ async function bootstrap(): Promise<void> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 7200);
   const skyLighting = new SkyAndLighting(scene, renderer);
+  const postProcessing = new PostProcessing(renderer, scene, camera);
+  postProcessing.setTimePreset(skyLighting.preset);
   const sfx = new SoundFX();
 
   let player: PlayerController | null = null;
@@ -89,6 +92,7 @@ async function bootstrap(): Promise<void> {
     const idx = TIME_ORDER.indexOf(skyLighting.preset);
     const next = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
     skyLighting.setTimePreset(next);
+    postProcessing.setTimePreset(next);
     hud.setTimePreset(next);
     sfx.playClick();
   };
@@ -201,6 +205,8 @@ async function bootstrap(): Promise<void> {
             scatterDrawCalls: loadedWorld.scatterStats.drawCalls,
             colliders: collision?.meshCount ?? 0,
             pbrStats: loadedWorld.pbr.stats,
+            skyStats: skyLighting.skyStats,
+            hdrPipeline: postProcessing.getStats(),
           };
         },
         setMode: switchMode,
@@ -210,6 +216,7 @@ async function bootstrap(): Promise<void> {
         },
         setTimePreset: (p: TimePreset) => {
           skyLighting.setTimePreset(p);
+          postProcessing.setTimePreset(p);
           hud.setTimePreset(p);
         },
         toggleCamera,
@@ -226,6 +233,7 @@ async function bootstrap(): Promise<void> {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    postProcessing.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', onResize);
 
@@ -270,7 +278,7 @@ async function bootstrap(): Promise<void> {
       );
     }
 
-    renderer.render(scene, camera);
+    postProcessing.render();
   });
 }
 
