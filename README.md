@@ -2,6 +2,8 @@
 
 Game eksplorasi kampus 3D interaktif **Kampus I Universitas Brawijaya, Jl. Veteran, Malang** berbasis **website statis** (Three.js + Blender 5.3, tanpa backend).
 
+**Live Demo:** [https://mhattaprima.github.io/keliling-ub/](https://mhattaprima.github.io/keliling-ub/)
+
 Jelajahi seluruh Kampus I UB dalam skala nyata **1:1 meter** menggunakan karakter **mahasiswa UB berjas almamater biru dongker** dengan 4 moda transportasi: **Jalan Kaki**, **Sepeda**, **BEAM UB (`Beam Rover`)**, dan **Motor**.
 
 ---
@@ -19,7 +21,7 @@ Jelajahi seluruh Kampus I UB dalam skala nyata **1:1 meter** menggunakan karakte
 - **Kamera & Pencahayaan:**
   - Third-person smooth follow + orbit mouse/sentuh + anti-clipping + zoom scroll.
   - **Mode Drone / Aerial (`C`)** untuk melihat seluruh kampus & pegunungan Malang dari udara.
-  - Toggle waktu **Pagi / Siang / Sore Golden Hour (`T`)** dengan shader langit & bayangan real-time.
+  - Toggle waktu **Pagi / Siang / Sore Golden Hour (`T`)** dengan **precomputed Rayleigh + Mie atmospheric scattering** (HDR `HalfFloat`), **ACESFilmic tone mapping**, subtle bloom, bayangan real-time, serta tekstur **PBR prosedural** yang dibuat langsung lewat kode (tanpa gambar eksternal).
 - **Eksplorasi & UI:**
   - **Minimap 2D interaktif** berbasis jalan asli OSM.
   - **Fast Travel (`M`)** ke seluruh 30 lokasi dengan pencarian & filter kategori, plus **Discovery Tracker (`X / 30`)** tersimpan di `localStorage`.
@@ -70,7 +72,7 @@ Script `predev` / `prebuild` (`web/scripts/sync-models.mjs`) otomatis menyalin s
 
 ## Deploy Statis (Gratis)
 
-- **GitHub Pages (disediakan otomatis):** Sudah tersedia workflow [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml). Aktifkan di **Settings → Pages → Source: GitHub Actions**.
+- **GitHub Pages (Live):** [https://mhattaprima.github.io/keliling-ub/](https://mhattaprima.github.io/keliling-ub/) — dideploy otomatis via workflow [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) pada setiap push ke `main`.
 - **Netlify / Vercel:** Atur **Root Directory** ke `web`, **Build Command** `npm run build`, dan **Output Directory** `dist`.
 
 ---
