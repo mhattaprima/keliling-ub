@@ -7,8 +7,10 @@ import './styles.css';
 import type { Landmark, TimePreset, TransportMode } from './types';
 import { HudController } from './ui/HudController';
 import { CollisionSystem } from './world/CollisionSystem';
+import { buildCampusArchitecturalPolish, type BuildingPolishHandle } from './world/BuildingPolisher';
 import { PostProcessing } from './world/PostProcessing';
 import { SkyAndLighting } from './world/SkyAndLighting';
+import { isSoftwareWebGL, scheduleAfterDraw } from './world/WebGLUtils';
 import { loadCampusWorld } from './world/WorldLoader';
 
 const TIME_ORDER: TimePreset[] = ['pagi', 'siang', 'sore'];
@@ -55,29 +57,32 @@ async function bootstrap(): Promise<void> {
     throw new Error('Elemen #game-canvas atau #hud-root tidak ditemukan di halaman.');
   }
 
+  const softwareGl = isSoftwareWebGL();
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !softwareGl,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setPixelRatio(softwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
+  renderer.toneMappingExposure = 1.04;
+  renderer.shadowMap.enabled = !softwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 7200);
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.55, 7200);
   const skyLighting = new SkyAndLighting(scene, renderer);
-  const postProcessing = new PostProcessing(renderer, scene, camera);
-  postProcessing.setTimePreset(skyLighting.preset);
+  const postProcessing = softwareGl ? null : new PostProcessing(renderer, scene, camera);
+  postProcessing?.setTimePreset(skyLighting.preset);
   const sfx = new SoundFX();
 
   let player: PlayerController | null = null;
   let cameraRig: CameraRig | null = null;
   let collision: CollisionSystem | null = null;
   let world: Awaited<ReturnType<typeof loadCampusWorld>> | null = null;
+  let buildingPolish: BuildingPolishHandle | null = null;
   let landmarks: Landmark[] = [];
   let hud!: HudController;
 
@@ -88,12 +93,18 @@ async function bootstrap(): Promise<void> {
     sfx.playClick();
   };
 
+  const applyTimePreset = (next: TimePreset) => {
+    skyLighting.setTimePreset(next);
+    postProcessing?.setTimePreset(next);
+    world?.pbr.setTimePreset(next);
+    buildingPolish?.setTimePreset(next);
+    hud.setTimePreset(next);
+  };
+
   const cycleTime = () => {
     const idx = TIME_ORDER.indexOf(skyLighting.preset);
     const next = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
-    skyLighting.setTimePreset(next);
-    postProcessing.setTimePreset(next);
-    hud.setTimePreset(next);
+    applyTimePreset(next);
     sfx.playClick();
   };
 
@@ -166,6 +177,18 @@ async function bootstrap(): Promise<void> {
     scene.add(loadedWorld.streetscapeGroup);
 
     collision = new CollisionSystem(loadedWorld.collidersGroup);
+
+    buildingPolish = buildCampusArchitecturalPolish(
+      loadedWorld.heroGroup,
+      loadedWorld.buildingsGroup,
+      landmarks,
+      collision,
+      renderer,
+    );
+    scene.add(buildingPolish.group);
+    loadedWorld.pbr.setTimePreset(skyLighting.preset);
+    buildingPolish.setTimePreset(skyLighting.preset);
+
     player = new PlayerController(
       loadedWorld.studentScene,
       loadedWorld.bicycleScene,
@@ -205,21 +228,30 @@ async function bootstrap(): Promise<void> {
             scatterDrawCalls: loadedWorld.scatterStats.drawCalls,
             colliders: collision?.meshCount ?? 0,
             pbrStats: loadedWorld.pbr.stats,
+            polishStats: buildingPolish?.stats ?? null,
             skyStats: skyLighting.skyStats,
-            hdrPipeline: postProcessing.getStats(),
+            hdrPipeline: postProcessing?.getStats() ?? { mode: 'software-direct' },
           };
         },
         setMode: switchMode,
         teleportToId: (id: string) => {
           const lm = landmarks.find((l) => l.id === id);
-          if (lm) teleportTo(lm);
+          if (lm) {
+            teleportTo(lm);
+            if (softwareGl) renderFrame();
+          }
         },
         setTimePreset: (p: TimePreset) => {
-          skyLighting.setTimePreset(p);
-          postProcessing.setTimePreset(p);
-          hud.setTimePreset(p);
+          applyTimePreset(p);
+          if (softwareGl) renderFrame();
         },
-        toggleCamera,
+        toggleCamera: () => {
+          toggleCamera();
+          if (softwareGl) renderFrame();
+        },
+        renderNow: () => {
+          renderFrame();
+        },
       },
     });
   } catch (err) {
@@ -233,7 +265,7 @@ async function bootstrap(): Promise<void> {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    postProcessing.resize(window.innerWidth, window.innerHeight);
+    postProcessing?.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', onResize);
 
@@ -241,11 +273,15 @@ async function bootstrap(): Promise<void> {
   timer.connect(document);
 
   let shadowTimer = 0;
-  renderer.setAnimationLoop(() => {
+  let elapsedSec = 0;
+
+  const renderFrame = () => {
     timer.update();
     const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+    elapsedSec += dt;
 
     world?.pbr.update(dt);
+    buildingPolish?.update(elapsedSec);
 
     const axes = input.getMoveAxes();
     const orbit = input.consumeOrbit();
@@ -278,8 +314,24 @@ async function bootstrap(): Promise<void> {
       );
     }
 
-    postProcessing.render();
-  });
+    if (postProcessing) {
+      postProcessing.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+  };
+
+  if (softwareGl) {
+    let cancelPending: (() => void) | null = null;
+    const tickSoftware = () => {
+      renderFrame();
+      cancelPending = scheduleAfterDraw(renderer, tickSoftware, 80);
+    };
+    tickSoftware();
+    window.addEventListener('beforeunload', () => cancelPending?.());
+  } else {
+    renderer.setAnimationLoop(renderFrame);
+  }
 }
 
 void bootstrap();

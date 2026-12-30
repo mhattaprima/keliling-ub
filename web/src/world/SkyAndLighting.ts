@@ -36,28 +36,28 @@ const PRESETS: Record<TimePreset, LightingConfig> = {
     mieMultiplier: 0.9,
     mieG: 0.78,
     sunDiscIntensity: 6.5,
-    sunTintFallback: 0xfff1d6,
-    sunIntensity: 2.75,
+    sunTintFallback: 0xffecd0,
+    sunIntensity: 2.85,
     hemiGround: 0x5c6855,
-    hemiIntensity: 0.98,
-    fogDensity: 0.00036,
-    envIntensity: 0.62,
-    exposure: 1.0,
+    hemiIntensity: 0.94,
+    fogDensity: 0.00035,
+    envIntensity: 0.72,
+    exposure: 1.04,
   },
   siang: {
-    sunPos: [55, 175, -75],
+    sunPos: [62, 168, -78],
     sunRadiance: 26.5,
     radianceScale: 0.52,
     mieMultiplier: 0.55,
     mieG: 0.74,
     sunDiscIntensity: 6.5,
-    sunTintFallback: 0xffffff,
-    sunIntensity: 3.0,
+    sunTintFallback: 0xfffaf0,
+    sunIntensity: 3.1,
     hemiGround: 0x627058,
-    hemiIntensity: 1.08,
-    fogDensity: 0.00026,
-    envIntensity: 0.65,
-    exposure: 1.0,
+    hemiIntensity: 1.02,
+    fogDensity: 0.00025,
+    envIntensity: 0.76,
+    exposure: 1.04,
   },
   sore: {
     sunPos: [-185, 38, -85],
@@ -66,13 +66,13 @@ const PRESETS: Record<TimePreset, LightingConfig> = {
     mieMultiplier: 1.1,
     mieG: 0.78,
     sunDiscIntensity: 7.0,
-    sunTintFallback: 0xffb36c,
-    sunIntensity: 2.55,
+    sunTintFallback: 0xffae62,
+    sunIntensity: 2.75,
     hemiGround: 0x4b403c,
-    hemiIntensity: 0.85,
-    fogDensity: 0.00042,
-    envIntensity: 0.56,
-    exposure: 1.0,
+    hemiIntensity: 0.82,
+    fogDensity: 0.00040,
+    envIntensity: 0.66,
+    exposure: 1.04,
   },
 };
 
@@ -86,7 +86,7 @@ export class SkyAndLighting {
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly fog: THREE.FogExp2;
   private readonly skyCache: Record<TimePreset, CachedSkyPreset>;
-  private readonly sunOffset = new THREE.Vector3(55, 175, -75);
+  private readonly sunOffset = new THREE.Vector3(62, 168, -78);
   private readonly tempSunDir = new THREE.Vector3();
   private readonly tempColor = new THREE.Color();
   private currentPreset: TimePreset = 'siang';
@@ -137,11 +137,11 @@ export class SkyAndLighting {
     this.fog = new THREE.FogExp2(0xc6ddf3, 0.0003);
     scene.fog = this.fog;
 
-    this.hemiLight = new THREE.HemisphereLight(0xbde0ff, 0x627058, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xbde0ff, 0x627058, 1.02);
     scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffffff, 3.05);
-    this.sunLight.castShadow = true;
+    this.sunLight = new THREE.DirectionalLight(0xffffff, 3.1);
+    this.sunLight.castShadow = renderer.shadowMap.enabled;
     this.sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
     this.sunLight.shadow.bias = -0.00035;
     this.sunLight.shadow.normalBias = 0.05;

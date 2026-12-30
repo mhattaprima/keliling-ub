@@ -47,6 +47,14 @@ export class CameraRig {
       );
       this.droneYaw = playerYaw;
       this.dronePitch = 0.58;
+      const fwdX = -Math.sin(this.droneYaw);
+      const fwdZ = -Math.cos(this.droneYaw);
+      this.camera.position.copy(this.dronePos);
+      this.camera.lookAt(
+        this.dronePos.x + fwdX * Math.cos(this.dronePitch) * 40,
+        this.dronePos.y - Math.sin(this.dronePitch) * 40,
+        this.dronePos.z + fwdZ * Math.cos(this.dronePitch) * 40,
+      );
     } else {
       this.snapToTarget(playerPos, playerYaw);
     }

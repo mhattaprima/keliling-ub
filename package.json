@@ -1,0 +1,17 @@
+{
+  "name": "keliling-ub",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Keliling UB — Eksplorasi 3D Kampus I Universitas Brawijaya Malang",
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "sync": "npm run sync --workspace=keliling-ub-web",
+    "dev": "npm run dev --workspace=keliling-ub-web",
+    "build": "npm run build --workspace=keliling-ub-web",
+    "lint": "npm run typecheck --workspace=keliling-ub-web",
+    "typecheck": "npm run typecheck --workspace=keliling-ub-web",
+    "preview": "npm run preview --workspace=keliling-ub-web"
+  }
+}

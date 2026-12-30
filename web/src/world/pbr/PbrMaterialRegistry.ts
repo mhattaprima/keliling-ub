@@ -1,4 +1,14 @@
 import * as THREE from 'three';
+import type { TimePreset } from '../../types';
+import { getArchitecturalLightingProfile } from '../buildingPolishMath';
+import {
+  applyArchitecturalGlassShader,
+  applyArchitecturalRoofShader,
+  applyCampusWallShader,
+  applyContextNeighborhoodWallShader,
+  createArchitecturalShaderUniforms,
+  type ArchitecturalShaderUniforms,
+} from './architecturalShaders';
 import {
   createArchitectureTextureSets,
   type ArchitectureTextureSets,
@@ -39,6 +49,55 @@ const STRICT_SKIP_EXACT = new Set<string>([
   'flag_red',
   'flag_white',
   'filkom_sign_blue',
+]);
+
+const BUILDING_GLASS_MATERIALS = new Set<string>([
+  'rektorat_glass_cobalt',
+  'filkom_glass_dark',
+  'glass_realistic_dark',
+  'ub_glass',
+  'canopy_glass',
+]);
+
+const BUILDING_WALL_MATERIALS = new Set<string>([
+  'ub_white_plaster',
+  'ub_cream_plaster',
+  'rektorat_white',
+  'filkom_cream',
+  'feb_trim_white',
+  'ub_warm_grey',
+  'ub_dome_white',
+  'bundaran_sandstone',
+  'rektorat_spandrel',
+  'ub_terracotta',
+  'ub_terracotta_dark',
+  'feb_terracotta',
+  'fia_terracotta',
+  'bundaran_granite_black',
+  'filkom_charcoal',
+  'feb_charcoal',
+  'bundaran_slate',
+  'ub_dark_grey',
+  'ub_concrete',
+  'filkom_ochre',
+  'fisip_orange',
+  'ub_navy',
+  'ub_navy_trim',
+]);
+
+const BUILDING_BRICK_MATERIALS = new Set<string>([
+  'ub_terracotta',
+  'ub_terracotta_dark',
+  'feb_terracotta',
+  'fia_terracotta',
+]);
+
+const BUILDING_ROOF_MATERIALS = new Set<string>([
+  'rektorat_roof_brown',
+  'ub_roof_terracotta',
+  'ub_roof_slate',
+  'ub_roof_metal_green',
+  'ub_mosque_green',
 ]);
 
 const MATERIAL_MAP: Record<string, PbrSetKey> = {
@@ -170,14 +229,19 @@ function shouldSkipMaterial(mat: THREE.MeshStandardMaterial, normalizedName: str
 
 /**
  * Generates and shares 20 procedural PBR texture sets across the entire Kampus I UB scene,
- * projecting metric box UVs (1 UV unit = 1 meter) and enhancing eligible MeshStandardMaterials
- * exactly once without disturbing logos, emissive lights, facial details, or signage.
+ * projecting metric box UVs (1 UV unit = 1 meter), enhancing eligible MeshStandardMaterials,
+ * and applying architectural world-space PBR shaders (multi-room glass, ground AO walls,
+ * Malang residential context facades, and roof weathering).
  */
 export class PbrMaterialRegistry {
   private readonly sets: Record<PbrSetKey, PbrTextureSet>;
   private readonly allSets: PbrTextureSet[];
   private readonly waterSet: PbrTextureSet;
+  private readonly archUniforms: ArchitecturalShaderUniforms;
   private readonly enhanced = new WeakSet<THREE.Material>();
+  private readonly upgradedGlassCache = new WeakMap<THREE.Material, THREE.MeshPhysicalMaterial>();
+  private readonly contextWallCache = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+  private readonly ownedMaterials: THREE.Material[] = [];
   private readonly generationMs: number;
   private materialsEnhancedCount = 0;
   private disposed = false;
@@ -218,6 +282,7 @@ export class PbrMaterialRegistry {
     }
 
     this.waterSet = this.sets.waterRipple;
+    this.archUniforms = createArchitecturalShaderUniforms();
     this.generationMs = Math.round((performance.now() - t0) * 10) / 10;
   }
 
@@ -229,16 +294,32 @@ export class PbrMaterialRegistry {
     };
   }
 
-  applyToObject(root: THREE.Object3D, space: 'world' | 'local'): void {
+  setTimePreset(preset: TimePreset): void {
+    const profile = getArchitecturalLightingProfile(preset);
+    this.archUniforms.uInteriorGlow.value = profile.interiorGlow;
+    this.archUniforms.uAoDepth.value = profile.aoDepth;
+  }
+
+  applyToObject(
+    root: THREE.Object3D,
+    space: 'world' | 'local',
+    options?: { architecturalShaders?: boolean },
+  ): void {
     if (this.disposed) return;
 
+    const enableArchShaders = options?.architecturalShaders ?? false;
     applyWorldBoxUVs(root, { space, skipLogo: true });
 
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of mats) {
-        this.enhanceMaterial(mat);
+      const isContextWall = enableArchShaders && obj.name.startsWith('Context_Walls_');
+
+      if (Array.isArray(obj.material)) {
+        for (let i = 0; i < obj.material.length; i++) {
+          obj.material[i] = this.processMaterial(obj.material[i], enableArchShaders, isContextWall);
+        }
+      } else if (obj.material) {
+        obj.material = this.processMaterial(obj.material, enableArchShaders, isContextWall);
       }
     });
   }
@@ -262,10 +343,79 @@ export class PbrMaterialRegistry {
     for (const set of this.allSets) {
       set.dispose();
     }
+    for (const mat of this.ownedMaterials) {
+      mat.dispose();
+    }
   }
 
-  private enhanceMaterial(mat: THREE.Material): void {
-    if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+  private processMaterial(
+    mat: THREE.Material,
+    enableArchShaders: boolean,
+    isContextWall: boolean,
+  ): THREE.Material {
+    if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+
+    const normalizedName = mat.name.trim().toLowerCase();
+
+    // Clone context wall materials so Malang neighborhood houses get residential windows without affecting UB walls
+    if (isContextWall && BUILDING_WALL_MATERIALS.has(normalizedName)) {
+      const existing = this.contextWallCache.get(mat);
+      if (existing) return existing;
+
+      const ctxMat = mat.clone();
+      ctxMat.name = `${mat.name}_context`;
+      const key = MATERIAL_MAP[normalizedName];
+      if (key) {
+        const set = this.sets[key];
+        ctxMat.map = set.map;
+        ctxMat.normalMap = set.normalMap;
+        ctxMat.normalScale.set(set.normalScale, set.normalScale);
+        ctxMat.roughnessMap = set.roughnessMap;
+        ctxMat.roughness = 1.0;
+      }
+      applyContextNeighborhoodWallShader(ctxMat, this.archUniforms);
+      this.contextWallCache.set(mat, ctxMat);
+      this.enhanced.add(ctxMat);
+      this.ownedMaterials.push(ctxMat);
+      this.materialsEnhancedCount++;
+      return ctxMat;
+    }
+
+    // Upgrade building glazing to MeshPhysicalMaterial with clearcoat + world-space mullions & interior depth
+    if (enableArchShaders && BUILDING_GLASS_MATERIALS.has(normalizedName)) {
+      const existingGlass = this.upgradedGlassCache.get(mat);
+      if (existingGlass) return existingGlass;
+
+      const set = this.sets.curtainGlass;
+      const phys = new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: mat.color.clone(),
+        metalness: 0.34,
+        roughness: 0.11,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.10,
+        reflectivity: 0.88,
+        envMapIntensity: 1.15,
+        map: set.map,
+        normalMap: set.normalMap,
+        normalScale: new THREE.Vector2(set.normalScale, set.normalScale),
+        roughnessMap: set.roughnessMap,
+        side: mat.side,
+      });
+      const variant = normalizedName === 'rektorat_glass_cobalt' ? 'cobalt' : 'dark';
+      applyArchitecturalGlassShader(phys, this.archUniforms, variant);
+      this.upgradedGlassCache.set(mat, phys);
+      this.enhanced.add(phys);
+      this.ownedMaterials.push(phys);
+      this.materialsEnhancedCount++;
+      return phys;
+    }
+
+    this.enhanceMaterial(mat, enableArchShaders);
+    return mat;
+  }
+
+  private enhanceMaterial(mat: THREE.MeshStandardMaterial, enableArchShaders: boolean): void {
     if (this.enhanced.has(mat)) return;
 
     const normalizedName = mat.name.trim().toLowerCase();
@@ -287,9 +437,20 @@ export class PbrMaterialRegistry {
     mat.roughnessMap = set.roughnessMap;
     // Set scalar roughness to 1.0 so Three.js uses roughnessMap values directly without double-multiplying.
     mat.roughness = 1.0;
-    mat.needsUpdate = true;
 
+    if (enableArchShaders) {
+      if (BUILDING_WALL_MATERIALS.has(normalizedName)) {
+        applyCampusWallShader(mat, this.archUniforms, {
+          isBrick: BUILDING_BRICK_MATERIALS.has(normalizedName),
+        });
+      } else if (BUILDING_ROOF_MATERIALS.has(normalizedName)) {
+        applyArchitecturalRoofShader(mat, this.archUniforms);
+      }
+    }
+
+    mat.needsUpdate = true;
     this.enhanced.add(mat);
     this.materialsEnhancedCount++;
   }
 }
+

@@ -24,12 +24,12 @@ function tuneMaterial(mat: THREE.Material): void {
   if (!(mat instanceof THREE.MeshStandardMaterial)) return;
   const n = mat.name.toLowerCase();
   if (n.includes('glass') || n.includes('window')) {
-    mat.envMapIntensity = 1.35;
+    mat.envMapIntensity = Math.min(Math.max(mat.envMapIntensity, 1.12), 1.24);
     if (!mat.roughnessMap) {
       mat.roughness = Math.min(mat.roughness, 0.14);
     }
   } else if (n.includes('gold') || n.includes('bronze') || n.includes('chrome')) {
-    mat.envMapIntensity = 1.25;
+    mat.envMapIntensity = 1.35;
   } else if (n.includes('logo')) {
     // Allow alpha cutout cleanly if texture has alpha, keep crisp albedo
     mat.alphaTest = 0.05;
@@ -41,6 +41,45 @@ function tuneMaterial(mat: THREE.Material): void {
   } else if (n.includes('headlight_glow') || n.includes('taillight_glow')) {
     mat.emissiveIntensity = 1.8;
   }
+}
+
+/**
+ * Eliminates coplanar Z-fighting between layered terrain sheets (urban base ground,
+ * campus core grass, green areas, and walkways) at grazing street & drone angles.
+ */
+function stabilizeTerrainLayers(terrainGroup: THREE.Object3D): void {
+  terrainGroup.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const name = obj.name;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    let factor = 0;
+    let units = 0;
+
+    if (name === 'Terrain_Horizon_Skirt') {
+      factor = 4;
+      units = 6;
+    } else if (name === 'Terrain_Ground') {
+      factor = 3;
+      units = 4;
+      obj.position.y -= 0.03;
+    } else if (name === 'Terrain_Campus_Core') {
+      factor = 1.5;
+      units = 2;
+      obj.position.y -= 0.01;
+    } else if (name === 'Green_Areas' || name === 'Green_Areas_Light') {
+      factor = 0.5;
+      units = 1;
+    }
+
+    if (factor > 0) {
+      for (const m of mats) {
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = factor;
+        m.polygonOffsetUnits = units;
+        m.needsUpdate = true;
+      }
+    }
+  });
 }
 
 function configureShadows(root: THREE.Object3D, cast: boolean, receive: boolean): void {
@@ -218,18 +257,18 @@ export async function loadCampusWorld(
   terrainGroup.name = 'World_Terrain_Roads';
   pbr.applyToObject(terrainGroup, 'world');
   configureShadows(terrainGroup, false, true);
-  // Subtle polygon offset guard on mountain/horizon layers not needed since Z layers are float32
+  stabilizeTerrainLayers(terrainGroup);
   freezeStaticTransforms(terrainGroup);
 
   const heroGroup = heroGltf.scene;
   heroGroup.name = 'World_Hero_Landmarks';
-  pbr.applyToObject(heroGroup, 'world');
+  pbr.applyToObject(heroGroup, 'world', { architecturalShaders: true });
   configureShadows(heroGroup, true, true);
   freezeStaticTransforms(heroGroup);
 
   const buildingsGroup = buildingsGltf.scene;
   buildingsGroup.name = 'World_Campus_Buildings';
-  pbr.applyToObject(buildingsGroup, 'world');
+  pbr.applyToObject(buildingsGroup, 'world', { architecturalShaders: true });
   configureShadows(buildingsGroup, true, true);
   freezeStaticTransforms(buildingsGroup);
 

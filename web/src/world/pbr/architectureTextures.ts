@@ -71,9 +71,9 @@ function createBuffers(size: number): {
   };
 }
 
-/** 1. Smooth architectural stucco + subtle precast expansion seams. */
+/** 1. Smooth architectural stucco + crisp precast expansion seams & fine trowel micro-grain. */
 function buildPlasterClean(anisotropy: number): PbrTextureSet {
-  const size = 256;
+  const size = 512;
   const { colorRGBA, height, roughness } = createBuffers(size);
   const panels = 2;
 
@@ -91,18 +91,20 @@ function buildPlasterClean(anisotropy: number): PbrTextureSet {
       const lu = pu - pj;
       const edgeU = Math.min(lu, 1 - lu);
 
-      const panelTone = (hashCell(wrapInt(pj, panels), wrapInt(pi, panels), 1103) - 0.5) * 0.025;
+      const panelTone = (hashCell(wrapInt(pj, panels), wrapInt(pi, panels), 1103) - 0.5) * 0.032;
       const trowel = tileFbm(u, v, 4, 4, 4, 101);
-      const micro = tileFbm(u, v, 16, 16, 3, 211);
-      const pinhole = tileFbm(u, v, 32, 32, 2, 307);
+      const micro = tileFbm(u, v, 18, 18, 3, 211);
+      const pinhole = tileFbm(u, v, 36, 36, 2, 307);
 
-      const seamU = 1 - smoothstep(0.006, 0.016, edgeU);
-      const seamV = 1 - smoothstep(0.006, 0.016, edgeV);
+      const seamU = 1 - smoothstep(0.005, 0.015, edgeU);
+      const seamV = 1 - smoothstep(0.005, 0.015, edgeV);
       const seam = Math.max(seamU, seamV);
+      // Subtle drip shadow right beneath horizontal panel joints
+      const dripBelow = smoothstep(0.01, 0.04, lv) * (1 - smoothstep(0.04, 0.14, lv)) * 0.035;
 
-      const h = clamp01(0.62 + (trowel - 0.5) * 0.14 + (micro - 0.5) * 0.10 - (pinhole < 0.25 ? 0.06 : 0) - seam * 0.32);
-      const lum = clamp01(0.96 + panelTone + (trowel - 0.5) * 0.035 + (micro - 0.5) * 0.025 - seam * 0.085);
-      const r = lerp(0.68, 0.84, clamp01((trowel - 0.25) * 1.4 + (micro - 0.5) * 0.4 + seam * 0.45));
+      const h = clamp01(0.62 + (trowel - 0.5) * 0.16 + (micro - 0.5) * 0.11 - (pinhole < 0.25 ? 0.065 : 0) - seam * 0.40);
+      const lum = clamp01(0.96 + panelTone + (trowel - 0.5) * 0.04 + (micro - 0.5) * 0.028 - seam * 0.11 - dripBelow);
+      const r = lerp(0.65, 0.85, clamp01((trowel - 0.22) * 1.45 + (micro - 0.5) * 0.42 + seam * 0.5));
 
       const idx = y * size + x;
       setRGBA(colorRGBA, idx, lum, lum * 0.996, lum * 0.99);
@@ -117,9 +119,9 @@ function buildPlasterClean(anisotropy: number): PbrTextureSet {
     colorRGBA,
     height,
     roughness,
-    normalStrength: 1.5,
+    normalStrength: 1.9,
     tileMeters: 3.6,
-    normalScale: 0.34,
+    normalScale: 0.44,
     anisotropy,
   });
 }
@@ -393,11 +395,11 @@ function buildGraniteStone(anisotropy: number): PbrTextureSet {
 
 /** 6. Curtain-wall mullion frame grid with ultra-glossy panes & subtle interior blinds. */
 function buildCurtainGlass(anisotropy: number): PbrTextureSet {
-  const size = 256;
+  const size = 512;
   const { colorRGBA, height, roughness } = createBuffers(size);
   const panesX = 2;
   const panesY = 2;
-  const frameBorder = 0.042;
+  const frameBorder = 0.046;
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
@@ -414,26 +416,26 @@ function buildCurtainGlass(anisotropy: number): PbrTextureSet {
       const distU = Math.min(lu, 1 - lu);
 
       const edgeDist = Math.min(distU, distV);
-      const paneMask = smoothstep(frameBorder, frameBorder + 0.022, edgeDist);
-      const frameLip = smoothstep(frameBorder - 0.012, frameBorder + 0.004, edgeDist);
+      const paneMask = smoothstep(frameBorder, frameBorder + 0.020, edgeDist);
+      const frameLip = smoothstep(frameBorder - 0.014, frameBorder + 0.004, edgeDist);
       const paneRand = hashCell(col, row, 1709);
 
       // Subtle interior curtain/blind pleats + vertical floor-slab gradient reflection
-      const blindPleats = 0.5 + 0.5 * Math.sin(lu * TAU * 7 + paneRand * TAU);
+      const blindPleats = 0.5 + 0.5 * Math.sin(lu * TAU * 8 + paneRand * TAU);
       const skyGrad = smoothstep(0.05, 0.92, lv);
       const microRipple = tileFbm(u, v, 4, 4, 2, 1777);
 
-      const paneH = 0.25 + (microRipple - 0.5) * 0.025;
-      const frameH = 0.88 - (1 - frameLip) * 0.06;
+      const paneH = 0.20 + (microRipple - 0.5) * 0.02;
+      const frameH = 0.92 - (1 - frameLip) * 0.07;
       const h = lerp(frameH, paneH, paneMask);
 
-      const paneLum = clamp01(0.91 + skyGrad * 0.075 + (blindPleats - 0.5) * 0.025 + (paneRand - 0.5) * 0.03);
-      const frameLum = clamp01(0.82 + (1 - frameLip) * 0.04);
+      const paneLum = clamp01(0.90 + skyGrad * 0.085 + (blindPleats - 0.5) * 0.03 + (paneRand - 0.5) * 0.035);
+      const frameLum = clamp01(0.96 - (1 - frameLip) * 0.08);
       const lum = lerp(frameLum, paneLum, paneMask);
 
-      // Ultra-glossy glass (0.06..0.10) vs satin recessed aluminum mullion (0.44..0.48)
-      const paneRough = lerp(0.06, 0.10, microRipple);
-      const frameRough = lerp(0.44, 0.48, microRipple);
+      // Ultra-glossy glass (0.05..0.09) vs satin anodized aluminum mullion (0.38..0.44)
+      const paneRough = lerp(0.05, 0.09, microRipple);
+      const frameRough = lerp(0.38, 0.44, microRipple);
       const r = lerp(frameRough, paneRough, paneMask);
 
       const idx = y * size + x;
@@ -449,9 +451,9 @@ function buildCurtainGlass(anisotropy: number): PbrTextureSet {
     colorRGBA,
     height,
     roughness,
-    normalStrength: 2.0,
-    tileMeters: 3.0,
-    normalScale: 0.38,
+    normalStrength: 2.5,
+    tileMeters: 3.1,
+    normalScale: 0.48,
     anisotropy,
   });
 }
